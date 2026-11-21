@@ -2,6 +2,67 @@ use super::*;
 use rusty_spine::{AnimationStateData, SkeletonBinary};
 
 #[test]
+fn front_sleeves_retain_their_own_deform_timeline() {
+    let atlas = Arc::new(Atlas::new_from_file(crate::assets::CHARACTER_ATLAS).unwrap());
+    let data = Arc::new(
+        SkeletonBinary::new(atlas.clone())
+            .read_skeleton_data_file(crate::assets::CHARACTER_SKELETON)
+            .unwrap(),
+    );
+    let mut wardrobe = Wardrobe::load(data.clone(), atlas, "Fox/-Fox").unwrap();
+    let mut controller = SkeletonController::new(
+        data.clone(),
+        Arc::new(AnimationStateData::new(data.clone())),
+    );
+    wardrobe.selected[1] = wardrobe.items[1]
+        .iter()
+        .position(|i| i.inventory_id == "ClothesJacketBrown")
+        .unwrap();
+    wardrobe.apply(&mut controller).unwrap();
+    let skin = data.find_skin("default").unwrap();
+    unsafe {
+        let name = CString::new("sleeve_long_template").unwrap();
+        for side in ["R", "L"] {
+            let front = format!("costumes_{side}_sleeve_front");
+            let back = format!("costumes_{side}_sleeve");
+            let template = spSkin_getAttachment(
+                skin.c_ptr(),
+                data.find_slot(&front).unwrap().index() as i32,
+                name.as_ptr(),
+            )
+            .cast::<spMeshAttachment>();
+            let back_template = spSkin_getAttachment(
+                skin.c_ptr(),
+                data.find_slot(&back).unwrap().index() as i32,
+                name.as_ptr(),
+            )
+            .cast::<spMeshAttachment>();
+            let active = controller
+                .skeleton
+                .find_slot(&front)
+                .unwrap()
+                .attachment()
+                .unwrap()
+                .c_ptr()
+                .cast::<spMeshAttachment>();
+            assert_ne!(
+                (*template).super_0.timelineAttachment,
+                (*back_template).super_0.timelineAttachment
+            );
+            assert_eq!(
+                (*active).super_0.timelineAttachment,
+                (*template).super_0.timelineAttachment
+            );
+            assert_ne!(
+                active, template,
+                "Cosmetics must not mutate shared templates"
+            );
+        }
+    }
+    drop(controller);
+}
+
+#[test]
 fn all_weapon_skins_and_umbrellas_build_and_entities_are_independent() {
     let atlas = Arc::new(Atlas::new_from_file(crate::assets::CHARACTER_ATLAS).unwrap());
     let data = Arc::new(

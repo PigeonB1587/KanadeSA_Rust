@@ -367,11 +367,35 @@ impl Wardrobe {
                 if let Some(front_slot) = self.data.find_slot(&front) {
                     match part.include_front {
                         Some(true) => {
+                            // Front sleeves have their own weighted mesh and deform
+                            // timeline. A back-slot clone keeps the wrong weights even
+                            // when installed in the front slot (vertices use bone indices,
+                            // not the destination slot's bone).
+                            let mut front_template = spSkin_getAttachment(
+                                source.c_ptr(),
+                                front_slot.index() as i32,
+                                template_name.as_ptr(),
+                            );
+                            if front_template.is_null() {
+                                if let Some(default) = self.data.find_skin("default") {
+                                    front_template = spSkin_getAttachment(
+                                        default.c_ptr(),
+                                        front_slot.index() as i32,
+                                        template_name.as_ptr(),
+                                    );
+                                }
+                            }
+                            // Region-only templates without a front counterpart retain
+                            // the historical fallback; weighted meshes must use the
+                            // slot-specific template whenever one exists.
+                            if front_template.is_null() {
+                                front_template = template;
+                            }
                             remap(
                                 &mut skin,
                                 front_slot.index() as i32,
                                 &region_name,
-                                template,
+                                front_template,
                                 atlas_region.c_ptr(),
                                 external,
                             )?;
