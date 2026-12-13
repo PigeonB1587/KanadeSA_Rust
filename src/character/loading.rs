@@ -129,14 +129,24 @@ impl Character {
     }
 
     pub fn duplicate(&self) -> Result<Self, String> {
+        let mut placement = self.placement.clone();
+        let id = crate::persistence::new_id();
+        placement.character_id = id.clone();
+        self.copy_entity(id, placement, self.animation.clone())
+    }
+
+    fn copy_entity(
+        &self,
+        id: String,
+        placement: Placement,
+        animation: AnimationData,
+    ) -> Result<Self, String> {
         let mut wardrobe = self.wardrobe.fork();
+        wardrobe.action = animation.action;
         let mut controller =
             SkeletonController::new(self.assets.data.clone(), self.assets.state.clone())
                 .with_settings(self.controller.settings.clone());
         wardrobe.apply(&mut controller)?;
-        let id = crate::persistence::new_id();
-        let mut placement = self.placement.clone();
-        placement.character_id = id.clone();
         let mut result = Self {
             config: self.config,
             controller,
@@ -150,7 +160,7 @@ impl Character {
             assets: self.assets.clone(),
             id,
             level: self.level,
-            animation: self.animation.clone(),
+            animation,
             placement,
             animation_runtime: AnimationRuntime::default(),
             pet_signature: String::new(),
@@ -171,13 +181,12 @@ impl Character {
 
     /// Preview shares appearance/resources, never scene transforms or playback.
     pub fn preview_copy(&self) -> Result<Self, String> {
-        let mut preview = self.duplicate()?;
-        preview.placement = Placement {
-            character_id: preview.id.clone(),
+        let id = crate::persistence::new_id();
+        let placement = Placement {
+            character_id: id.clone(),
             ..Placement::default()
         };
-        preview.animation.cosmetics_time = None;
-        preview.set_action(crate::model::Action::Idle);
+        let mut preview = self.copy_entity(id, placement, AnimationData::preset(Action::Idle))?;
         let atlas = Arc::new(
             Atlas::new_from_file(crate::assets::PLATFORM_ATLAS)
                 .map_err(|e| format!("Preview platform atlas: {e:?}"))?,
@@ -201,7 +210,14 @@ impl Character {
             .map_err(|e| format!("Preview platform animation: {e:?}"))?;
         platform.update(0.0, Physics::Update);
         preview.preview_platform = Some(platform);
-        preview.update(0.0);
         Ok(preview)
+    }
+
+    pub(crate) fn preview_renderables(&mut self) -> Vec<SkeletonCombinedRenderable> {
+        let mut parts = self.startup_renderables(true);
+        if let Some(platform) = &mut self.preview_platform {
+            parts.extend(platform.combined_renderables());
+        }
+        parts
     }
 }
