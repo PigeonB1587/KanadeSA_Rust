@@ -12,7 +12,7 @@ use macroquad::miniquad::{
     PrimitiveType, RenderingBackend, ShaderSource, TextureId, TextureWrap, UniformsSource,
     VertexAttribute, VertexFormat,
 };
-use macroquad::prelude::{ImageFormat, Texture2D, get_internal_gl};
+use macroquad::prelude::{Image, Texture2D, get_internal_gl};
 use rusty_spine::BlendMode;
 use rusty_spine::atlas::{AtlasFilter, AtlasFormat, AtlasWrap};
 use rusty_spine::controller::SkeletonCombinedRenderable;
@@ -107,28 +107,51 @@ struct SpineTexture {
 impl SpineTexture {
     fn texture(&mut self) -> Option<&Texture2D> {
         if self.texture.is_none() && !self.failed {
-            match std::fs::read(&self.path) {
-                Ok(bytes) => {
-                    let texture = Texture2D::from_file_with_format(&bytes, Some(ImageFormat::Png));
-                    texture.set_filter(self.filter);
-
-                    // macroquad does not expose wrap settings, so set them through miniquad.
-                    let raw_id = texture.raw_miniquad_id();
-                    {
-                        let gl = unsafe { get_internal_gl() };
-                        gl.quad_context
-                            .texture_set_wrap(raw_id, self.wrap_x, self.wrap_y);
-                    }
-
-                    self.texture = Some(texture);
-                }
-                Err(err) => {
-                    tracing::error!("Failed to read Spine texture '{}': {err}", self.path);
-                    self.failed = true;
-                }
-            }
+            let image = crate::assets::decode_png(&self.path);
+            self.upload(&image);
         }
         self.texture.as_ref()
+    }
+
+    fn upload(&mut self, image: &Result<Image, String>) {
+        match image {
+            Ok(image) => {
+                let texture = Texture2D::from_image(image);
+                texture.set_filter(self.filter);
+
+                // macroquad does not expose wrap settings, so set them through miniquad.
+                let raw_id = texture.raw_miniquad_id();
+                {
+                    let gl = unsafe { get_internal_gl() };
+                    gl.quad_context
+                        .texture_set_wrap(raw_id, self.wrap_x, self.wrap_y);
+                }
+
+                self.texture = Some(texture);
+            }
+            Err(err) => {
+                tracing::error!("Failed to read Spine texture '{}': {err}", self.path);
+                self.failed = true;
+            }
+        }
+    }
+}
+
+/// The caller must keep the controllers that own these atlas pages alive.
+pub(crate) unsafe fn visit_pending<'a>(
+    parts: &[SkeletonCombinedRenderable],
+    mut visit: impl FnMut(&str) -> Option<&'a Result<Image, String>>,
+) {
+    for object in parts
+        .iter()
+        .filter_map(|part| part.attachment_renderer_object)
+    {
+        let texture = unsafe { &mut *object.cast::<SpineTexture>().cast_mut() };
+        if texture.texture.is_none() && !texture.failed {
+            if let Some(image) = visit(&texture.path) {
+                texture.upload(image);
+            }
+        }
     }
 }
 

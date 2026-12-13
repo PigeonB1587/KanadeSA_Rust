@@ -13,11 +13,11 @@ mod psd;
 mod recorder;
 mod spine_renderer;
 mod sprite_material;
+mod startup;
 mod verification;
 mod version;
 mod wardrobe;
 
-use character::{CHARACTERS, Character};
 use gui::{drag_scroll, layout as gui_scale};
 use macroquad::prelude::*;
 
@@ -43,38 +43,39 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     simulate_mouse_with_touch(true);
+    let preferences = preferences::Preferences::load();
+    let loading = startup::Loading::new(preferences.light);
+    loading.frame(startup::Stage::Fonts).await;
     // Keep the guard alive so queued file logs are flushed on normal exit.
     let _log_guard = logging::init();
     tracing::info!("Starting KanadeSA_Rust");
     tracing::info!(
         "Requested VSync: {} (driver/compositor may override)",
-        preferences::Preferences::load().vsync
+        preferences.vsync
     );
-    gui::audio::init().await;
-    let font_regular = load_ttf_font(assets::FONT_REGULAR)
-        .await
-        .expect("failed to load Rubik Regular font");
-    let font_bold = load_ttf_font(assets::FONT_BOLD)
-        .await
-        .expect("failed to load Rubik Bold font");
-
-    let character = Character::load(&CHARACTERS[0]).unwrap_or_else(|err| {
-        panic!("failed to load character: {err}");
-    });
-    let multilingual = load_ttf_font(assets::FONT_MULTILINGUAL)
-        .await
-        .expect("Failed to load multilingual font");
-    let multilingual_bold = load_ttf_font(assets::FONT_MULTILINGUAL_BOLD)
-        .await
-        .expect("Failed to load multilingual bold font");
-    tracing::info!(
-        "Loaded {}; skin: {}; animation: {}",
-        character.name(),
-        character.skin_name(),
-        character.animation_name()
-    );
-    let mut booth = booth::Booth::new(character).expect("Cannot create booth");
-    if let Some(directory) = std::env::args().skip_while(|arg| arg != "--verify-psd").nth(1) {
+    let (mut booth, [font_regular, font_bold, multilingual, multilingual_bold]) =
+        match loading.load().await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                if std::env::args().any(|arg| {
+                    matches!(
+                        arg.as_str(),
+                        "--verify-psd" | "--verify-recorder" | "--verify-booth"
+                    )
+                }) {
+                    panic!("{error}");
+                }
+                tracing::error!("Startup failed: {error}");
+                while !is_key_pressed(KeyCode::Escape) {
+                    loading.frame(startup::Stage::Failed).await;
+                }
+                return;
+            }
+        };
+    if let Some(directory) = std::env::args()
+        .skip_while(|arg| arg != "--verify-psd")
+        .nth(1)
+    {
         verification::psd(&mut booth, std::path::Path::new(&directory))
             .expect("PSD verification failed");
         return;
@@ -113,6 +114,7 @@ async fn main() {
     gui::app::run(
         booth,
         [&font_regular, &font_bold, &multilingual, &multilingual_bold],
+        loading,
     )
     .await;
 }

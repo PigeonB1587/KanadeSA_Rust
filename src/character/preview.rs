@@ -124,7 +124,7 @@ impl Character {
             (preview.h * gui_scale * sy) as i32,
         ]);
         let viewport = [physical.0 as i32, physical.1 as i32];
-        self.renderer.draw_to(
+        self.renderer().draw_to(
             view * shifted_framing,
             platform_world,
             &platform_renderables,
@@ -132,7 +132,7 @@ impl Character {
             viewport,
             clip,
         );
-        self.renderer.draw_to(
+        self.renderer().draw_to(
             view * shifted_framing,
             world,
             &renderables,
@@ -141,7 +141,7 @@ impl Character {
             clip,
         );
         if self.has_pet() {
-            self.renderer.draw_to(
+            self.renderer().draw_to(
                 view * shifted_framing,
                 pet_world,
                 &pet_renderables,

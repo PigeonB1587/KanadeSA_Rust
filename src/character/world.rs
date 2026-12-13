@@ -9,6 +9,14 @@ pub(crate) struct PosedSlot {
 }
 
 impl Character {
+    pub(crate) fn startup_renderables(&mut self, pets: bool) -> Vec<SkeletonCombinedRenderable> {
+        let mut parts = self.controller.combined_renderables();
+        if pets && self.has_pet() {
+            parts.extend(self.pet.combined_renderables());
+        }
+        parts
+    }
+
     pub(crate) fn posed_slots(&mut self, pet: bool) -> Vec<PosedSlot> {
         let controller = if pet {
             &mut self.pet
@@ -57,7 +65,7 @@ impl Character {
         // Capture straight color and coverage using normal blending. The PSD layer
         // applies the original destination-dependent blend when composited.
         let blend = std::mem::replace(&mut slot.mesh.blend_mode, rusty_spine::BlendMode::Normal);
-        self.renderer.draw_to(
+        self.renderer().draw_to(
             view,
             world,
             std::slice::from_ref(&slot.mesh),
@@ -102,7 +110,7 @@ impl Character {
     ) {
         let renderables = self.controller.combined_renderables();
         let world = self.world_matrix(perspective);
-        self.renderer.draw_to(
+        self.renderer().draw_to(
             view,
             world,
             &renderables,
@@ -140,7 +148,7 @@ impl Character {
         }
         let world = self.pet_matrix(position, perspective);
         let renderables = self.pet.combined_renderables();
-        self.renderer.draw_to(
+        self.renderer().draw_to(
             view,
             world,
             &renderables,

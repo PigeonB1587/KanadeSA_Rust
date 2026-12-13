@@ -91,7 +91,6 @@ impl Character {
             pet_pma,
         });
         let pet = Self::new_pet(&assets);
-        let renderer = SpineRenderer::new(premultiplied_alpha, config.backface_culling);
         let id = crate::persistence::new_id();
 
         let mut character = Self {
@@ -100,7 +99,7 @@ impl Character {
             pet,
             preview_platform: None,
             preview_scale: None,
-            renderer,
+            renderer: None,
             bounds,
             animation_names: Arc::new(animation_names),
             wardrobe,
@@ -144,10 +143,7 @@ impl Character {
             pet: Self::new_pet(&self.assets),
             preview_platform: None,
             preview_scale: None,
-            renderer: SpineRenderer::new(
-                self.controller.settings.premultiplied_alpha,
-                self.config.backface_culling,
-            ),
+            renderer: None,
             bounds: self.bounds,
             animation_names: self.animation_names.clone(),
             wardrobe,
@@ -162,6 +158,15 @@ impl Character {
         result.configure_animation(true)?;
         result.update(0.0);
         Ok(result)
+    }
+
+    pub(super) fn renderer(&mut self) -> &mut SpineRenderer {
+        self.renderer.get_or_insert_with(|| {
+            SpineRenderer::new(
+                self.controller.settings.premultiplied_alpha,
+                self.config.backface_culling,
+            )
+        })
     }
 
     /// Preview shares appearance/resources, never scene transforms or playback.

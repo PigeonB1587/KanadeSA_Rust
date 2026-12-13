@@ -15,6 +15,6 @@ pub mod scenes;
 pub mod settings;
 pub mod shadow;
 pub mod style;
-mod theme;
+pub(crate) mod theme;
 mod thumbnails;
 pub mod widgets;

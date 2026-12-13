@@ -1,7 +1,6 @@
 //! Frame coordinator for the booth and its Preview overlay.
 use super::{
-    background, booth::BoothUi, layout, notifications, settings::Settings, style::Style,
-    widgets::paint,
+    booth::BoothUi, layout, notifications, settings::Settings, style::Style, widgets::paint,
 };
 use crate::{booth::Booth, preferences::Preferences};
 use macroquad::prelude::*;
@@ -9,6 +8,7 @@ use macroquad::prelude::*;
 pub async fn run(
     mut booth: Booth,
     [font_regular, font_bold, multilingual, multilingual_bold]: [&Font; 4],
+    loading: crate::startup::Loading,
 ) {
     let mut booth_ui = BoothUi::default();
     booth_ui.set_project_font(multilingual.clone());
@@ -32,7 +32,8 @@ pub async fn run(
 
     let mut fps_started = std::time::Instant::now();
     let mut style = Style::default();
-    let background = background::Background::new();
+    loading.prepare_scene(&mut booth).await;
+    let background = loading.background;
     let mut settings = Settings::default();
     let mut fps_frames = 0u32;
 

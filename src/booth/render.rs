@@ -8,16 +8,15 @@ impl Booth {
         if self.sprites.contains_key(&path) {
             return Ok(());
         }
+        let image = crate::assets::decode_png(crate::assets::path(&path))?;
+        self.upload_sprite(path, &image)
+    }
+    pub(crate) fn upload_sprite(&mut self, path: String, image: &Image) -> Result<(), String> {
         let meta = sprite_metadata(&mut self.metadata, &path)?;
-        let image = Image::from_file_with_format(
-            &std::fs::read(crate::assets::path(&path)).map_err(|e| format!("{path}: {e}"))?,
-            Some(ImageFormat::Png),
-        )
-        .map_err(|e| e.to_string())?;
         if [image.width as u32, image.height as u32] != meta.size {
             return Err(format!("Sprite dimensions changed: {path}"));
         }
-        let texture = Texture2D::from_image(&image);
+        let texture = Texture2D::from_image(image);
         texture.set_filter(if meta.filter_mode == 0 {
             FilterMode::Nearest
         } else {

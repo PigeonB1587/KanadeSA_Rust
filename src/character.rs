@@ -144,7 +144,7 @@ pub struct Character {
     pet: SkeletonController,
     preview_platform: Option<SkeletonController>,
     preview_scale: Option<f32>,
-    renderer: SpineRenderer,
+    renderer: Option<SpineRenderer>,
     bounds: Bounds,
     animation_names: Arc<Vec<String>>,
     wardrobe: Wardrobe,

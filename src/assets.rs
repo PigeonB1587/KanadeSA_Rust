@@ -16,7 +16,7 @@ pub const PLATFORM_ATLAS: &str = "assets/spine/spring_platform/skeleton.atlas";
 pub const PLATFORM_SKELETON: &str = "assets/spine/spring_platform/skeleton.skel.bytes";
 pub const UMBRELLA_ATLAS: &str = "assets/spine/umbrellas/skeleton.atlas";
 pub const FONT_REGULAR: &str = "assets/fonts/Rubik/Rubik-Regular.ttf";
-pub const FONT_BOLD: &str = "assets/fonts/Rubik/Rubik-Bold.ttf";
+pub const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/Rubik/Rubik-Bold.ttf");
 pub const FONT_MULTILINGUAL: &str = "assets/fonts/SourceHanSans/Regular.otf";
 pub const FONT_MULTILINGUAL_BOLD: &str = "assets/fonts/SourceHanSans/Bold.otf";
 pub const BUTTON_SOUND: &str = "assets/audio/ui/button.ogg";
@@ -50,6 +50,13 @@ pub fn path(relative: impl AsRef<Path>) -> PathBuf {
 /// Resource cache keys use `/` on every host; disk paths still use Path/PathBuf.
 pub fn logical_key(path: &str) -> String {
     path.replace('\\', "/")
+}
+
+pub fn decode_png(path: impl AsRef<Path>) -> Result<macroquad::texture::Image, String> {
+    let path = path.as_ref();
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    macroquad::texture::Image::from_file_with_format(&bytes, Some(image::ImageFormat::Png))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 pub fn read_config<T: DeserializeOwned>(name: &str) -> Result<T, String> {

@@ -9,6 +9,9 @@ thread_local! { static LIGHT: Cell<f32> = const { Cell::new(0.0) }; }
 pub fn light_amount() -> f32 {
     LIGHT.with(Cell::get)
 }
+pub(crate) fn set_theme(light: bool) {
+    LIGHT.with(|value| value.set(f32::from(light)));
+}
 pub fn update_theme(light: bool) {
     LIGHT.with(|value| {
         let target = f32::from(light);
