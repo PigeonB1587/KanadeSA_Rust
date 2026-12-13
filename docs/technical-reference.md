@@ -173,7 +173,7 @@ GUI 使用 `1280×720` 设计单位和阶梯缩放：`1 / 1.25 / 1.5 / 1.75 / 2 
 .
 ├── Cargo.toml
 ├── src
-│   ├── main.rs            # 照相亭与上层 Preview 主循环
+│   ├── main.rs            # 窗口、资源初始化与验证入口
 │   ├── assets.rs          # 应用资源路径、内嵌配置与 JSON 加载入口
 │   ├── character.rs       # 共享资源、独立角色/宠物控制器与 Preview 构图
 │   ├── animation.rs       # 多轨动作解析、initial/alternate、seek 与恢复
@@ -189,13 +189,16 @@ GUI 使用 `1280×720` 设计单位和阶梯缩放：`1 / 1.25 / 1.5 / 1.75 / 2 
 │   ├── gui/               # GUI 展示层
 │   │   ├── mod.rs         # GUI 模块入口
 │   │   ├── layout.rs      # 阶梯缩放与共享区域布局
-│   │   ├── preview.rs     # 顶栏、装备摘要、Info 与底栏
+│   │   ├── app.rs         # 照相亭与上层 Preview 主循环
+│   │   ├── style.rs       # 试穿会话、预览过渡与外观回写
+│   │   ├── style/         # 目录搜索、分类栏、虚拟网格、坐标与 Info
 │   │   ├── booth.rs       # 照相亭画布、属性、场景/动作选择
 │   │   ├── projects.rs    # 项目概览、新建、重命名、切换与工程导入导出
 │   │   ├── scenes.rs      # 场景专用缩略图画廊
 │   │   ├── equipment.rs   # 照相亭实际武器/表情选择器
-│   │   ├── icons.rs       # 图标缓存、Unity 缺图回退与白化轮廓
-│   │   ├── selection.rs   # 虚拟化图标网格与搜索
+│   │   ├── icons.rs       # Unity 缺图回退与白化轮廓
+│   │   ├── thumbnails.rs  # 纹理缓存与每帧加载上限
+│   │   ├── theme.rs       # Day/Dark 配色与过渡
 │   │   ├── settings.rs    # 设置模态层与语言选择
 │   │   ├── drag_scroll.rs # 鼠标/触摸拖动手势
 │   │   └── background.rs  # 扫描线背景

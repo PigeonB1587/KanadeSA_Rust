@@ -1,6 +1,5 @@
 //! Unity inventory fallback and optional white silhouettes, retaining source alpha.
 use macroquad::prelude::*;
-use std::collections::HashMap;
 
 pub const FALLBACK: &str = crate::assets::FALLBACK_ICON;
 
@@ -20,19 +19,13 @@ fn whiten(bytes: &mut [u8]) {
 }
 
 #[derive(Default)]
-pub struct IconCache {
-    textures: HashMap<(String, bool), (Option<Texture2D>, u64)>,
-    tick: u64,
-    loads: usize,
-}
+pub struct IconCache(super::thumbnails::Cache);
 impl IconCache {
     pub fn begin_frame(&mut self) {
-        self.tick += 1;
-        self.loads = 0;
+        self.0.begin_frame();
     }
     pub fn get(&mut self, icon: &str, white: bool) -> Option<&Texture2D> {
-        let key = (icon.to_owned(), white);
-        if !self.textures.contains_key(&key) && self.loads < 2 {
+        self.0.get(icon, white, || {
             let load = |path: &str| -> Result<Image, String> {
                 Image::from_file_with_format(
                     &std::fs::read(path).map_err(|e| e.to_string())?,
@@ -41,7 +34,7 @@ impl IconCache {
                 .map_err(|e| e.to_string())
             };
             let image = load(&path(icon)).or_else(|_| load(FALLBACK));
-            let texture = match image {
+            match image {
                 Ok(mut image) => {
                     if white {
                         whiten(&mut image.bytes);
@@ -54,27 +47,10 @@ impl IconCache {
                     tracing::warn!("Cannot load inventory fallback: {error}");
                     None
                 }
-            };
-            if self.textures.len() >= 128 {
-                if let Some(oldest) = self
-                    .textures
-                    .iter()
-                    .min_by_key(|(_, (_, tick))| *tick)
-                    .map(|(key, _)| key.clone())
-                {
-                    self.textures.remove(&oldest);
-                }
             }
-            self.textures.insert(key.clone(), (texture, self.tick));
-            self.loads += 1;
-        }
-        self.textures.get_mut(&key).and_then(|(texture, tick)| {
-            *tick = self.tick;
-            texture.as_ref()
         })
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

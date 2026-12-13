@@ -411,7 +411,7 @@ pub async fn run(
     settings.draw(booth.selected_mut().unwrap(), font, bold, false);
     screen(directory, "booth-ui")?;
     next_frame().await;
-    let mut selection = gui::selection::Selection::default();
+    let mut controls = gui::style::Controls::default();
     for (width, height) in [
         (1280.0, 720.0),
         (640.0, 360.0),
@@ -454,12 +454,11 @@ pub async fn run(
             booth.draw_preview()?;
             let c = booth.selected_mut().unwrap();
             gui::layout::begin();
-            gui::preview::draw(c, font, bold);
-            selection.draw(c, font, bold).await;
+            controls.draw(c, font, bold, false);
             ui.preview_close(font, false);
             settings.booth_mode = false;
             settings.draw(c, font, bold, false);
-            let mut info = gui::preview::Info::default();
+            let mut info = gui::style::Info::default();
             info.draw(c, font, bold, false);
             screen(directory, &format!("preview-{name}-{width}x{height}"))?;
             next_frame().await;

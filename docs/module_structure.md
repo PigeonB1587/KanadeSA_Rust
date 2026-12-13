@@ -22,6 +22,16 @@
 - `tests.rs`：资源元数据、坐标和透明度回归测试。
 - `src/booth.rs`：展台状态、实体管理、预览及共享坐标转换。
 
+## 界面调度与换装：`src/gui/`
+
+- `app.rs`：帧调度、展台与预览的输入分配、偏好保存和通知。
+- `style.rs`：预览过渡、独立试穿角色、换装操作和外观回写。
+- `style/catalog.rs`：目录索引、多语言搜索和筛选。
+- `style/view.rs` 与 `style/view/grid.rs`：分类栏、搜索框与虚拟化网格，向试穿会话返回操作。
+- `style/view/info.rs` 与 `style/view/coordinates.rs`：预览信息栏、Info 面板和坐标网格。
+- `theme.rs`、`widgets.rs`：主题配色、通用控件、弹层和绘制状态。
+- `icons.rs` 与 `thumbnails.rs`：图标路径、缺图回退、白化处理和每帧限量加载的纹理缓存。
+
 ## 展台界面：`src/gui/booth/`
 
 - `controls.rs`：标签、按钮、滑块及检查器点击状态。

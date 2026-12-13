@@ -1,9 +1,9 @@
 //! Preview header, wardrobe summary, footer and information panel.
-use super::widgets::{
+use crate::character::Character;
+use crate::gui::widgets::{
     self,
     paint::{draw_line, draw_rectangle, draw_text_ex},
 };
-use crate::character::Character;
 use macroquad::prelude::*;
 
 const TEXT: Color = Color::new(0.90, 0.91, 0.94, 1.0);
@@ -13,42 +13,42 @@ const INFO_SURFACE: Color = widgets::PREVIEW_SURFACE;
 const INFO_MUTED: Color = Color::new(0.65, 0.68, 0.74, 1.0);
 
 fn info_surface(panel: Rect) {
-    super::shadow::surface(panel, INFO_SURFACE, super::shadow::Elevation::Panel);
+    crate::gui::shadow::surface(panel, INFO_SURFACE, crate::gui::shadow::Elevation::Panel);
 }
 
 #[derive(Default)]
 pub struct Info {
     open: bool,
-    transition: super::widgets::Transition,
+    transition: crate::gui::widgets::Transition,
     scroll: f32,
-    drag: super::drag_scroll::DragScroll,
+    drag: crate::gui::drag_scroll::DragScroll,
     modal_this_frame: bool,
 }
 
 impl Info {
     pub fn blocks_pointer(&self) -> bool {
-        if !crate::gui_scale::compact() {
+        if !crate::gui::layout::compact() {
             return false;
         }
-        let size = crate::gui_scale::size();
-        let mouse = crate::gui_scale::mouse();
+        let size = crate::gui::layout::size();
+        let mouse = crate::gui::layout::mouse();
         (is_mouse_button_pressed(MouseButton::Left)
-            && super::layout::preview_info_button(size).contains(mouse))
+            && crate::gui::layout::preview_info_button(size).contains(mouse))
             || self.open
             || self.transition.visible()
             || self.modal_this_frame
     }
     pub fn draw(&mut self, character: &Character, font: &Font, bold: &Font, input_blocked: bool) {
-        if !crate::gui_scale::compact() {
+        if !crate::gui::layout::compact() {
             return;
         }
-        let size = crate::gui_scale::size();
+        let size = crate::gui::layout::size();
         self.modal_this_frame = self.open || self.transition.visible();
-        let mouse = crate::gui_scale::mouse();
-        let button = super::layout::preview_info_button(size);
+        let mouse = crate::gui::layout::mouse();
+        let button = crate::gui::layout::preview_info_button(size);
         if !input_blocked && is_mouse_button_pressed(MouseButton::Left) && button.contains(mouse) {
             self.open = !self.open;
-            super::audio::click();
+            crate::gui::audio::click();
         }
         draw_rectangle(
             button.x,
@@ -117,7 +117,7 @@ impl Info {
         let _opacity = self.transition.scope();
         info_surface(panel);
         widgets::popup_header(panel, "Info", font, bold);
-        super::layout::clip(area);
+        crate::gui::layout::clip(area);
         let top = area.y - self.scroll;
         label(
             "SKIN",
@@ -166,7 +166,7 @@ impl Info {
             bold,
             Rect::new(x, top + 112.0, width, 208.0),
         );
-        super::layout::end_clip();
+        crate::gui::layout::end_clip();
     }
 }
 
@@ -249,17 +249,17 @@ fn draw_wardrobe_content(character: &Character, regular: &Font, bold: &Font, pan
 }
 
 pub fn draw(character: &Character, regular: &Font, bold: &Font) {
-    let size = crate::gui_scale::size();
+    let size = crate::gui::layout::size();
     let w = size.x;
     let h = size.y;
     let margin = 28.0_f32.min(w * 0.04);
     let inner = (w - margin * 2.0).max(0.0);
-    let narrow = crate::gui_scale::compact();
+    let narrow = crate::gui::layout::compact();
     let header_h = if narrow { 104.0 } else { 88.0 };
     let footer_h = if narrow { 54.0 } else { 58.0 };
     let panel = widgets::PREVIEW_SURFACE;
-    if crate::gui_scale::compact() {
-        let back = super::layout::preview_back_button(size, true);
+    if crate::gui::layout::compact() {
+        let back = crate::gui::layout::preview_back_button(size, true);
         let title_width = (back.x - 32.0).max(0.0);
         // The title ends before the shared Back/Info row, including short windows.
         draw_rectangle(0.0, 0.0, w, 74.0, panel);

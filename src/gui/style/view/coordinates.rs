@@ -1,6 +1,6 @@
 //! Preview-only perspective reference plane, anchored to the character's feet.
 //! All dimensions are logical pixels; this layer never participates in scene capture.
-use super::{layout, widgets::paint};
+use crate::gui::{layout, widgets::paint};
 use macroquad::prelude::*;
 
 #[derive(Default)]
