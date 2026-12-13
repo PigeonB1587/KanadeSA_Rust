@@ -56,11 +56,16 @@ sudo dnf install alsa-lib-devel zenity
 | `Q` / `E` | 在 Preview 中切换上一件 / 下一件服饰 |
 | `Backspace` | 在 Preview 中卸下所有服饰 |
 
-## 拍照与录制 GIF
+## 拍照、导出 PSD 与录制 GIF
 
 在 `Recorder` 中可以调整输出大小、GIF 帧率和质量，也可以选择是否显示阴影、宠物和 GEM（宝石）。画布比例支持横屏、方形和竖屏。
 
 **拍照**：点击 `Photo` 或按 `F12`，保存不含操作界面的 PNG 图片。
+
+**导出 PSD**：两种模式都使用当前帧、画布比例和 `Photo size`，无需 FFmpeg。
+
+- `PSD: Simple Stage`：每个角色为一张透明底快照；背景、舞台物件及启用的阴影、宠物、宝石和水印各自分层。
+- `PSD: Adventure`：进一步按 Spine 骨骼和插槽拆分角色与宠物，保留当前绘制顺序；同时生成 PNG 图册和 `atlas.json` 坐标索引。没有可见像素的部件不会进入图册。
 
 **录制 GIF**：选择角色和动作后，点击 `Record GIF`。录制从当前动作片段的开头开始，时长随动作长度和播放速度变化。录制进度会显示在面板中，也可以取消。
 
@@ -71,6 +76,7 @@ sudo dnf install alsa-lib-devel zenity
 ```text
 projects/<项目ID>/photos/   PNG 照片
 projects/<项目ID>/gifs/     GIF 动图
+projects/<项目ID>/psd/      分层 PSD；Adventure 模式另含图册与索引
 ```
 
 注意：照片文件名精确到秒，同一秒内连续拍照会覆盖同名文件。

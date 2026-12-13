@@ -8,6 +8,57 @@ use crate::{
 use macroquad::prelude::*;
 use std::path::Path;
 
+pub fn psd(booth: &mut Booth, directory: &Path) -> Result<(), String> {
+    use crate::booth::PsdMode;
+    let stage = directory.join("simple");
+    let adventure = directory.join("adventure");
+    for dir in [&stage, &adventure] {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    booth.characters[0].set_action(Action::Run);
+    let (w, h) = (640, 360);
+    booth.capture_to(&directory.join("reference.png"), w, h)?;
+    booth.write_psd_export(&stage, w, h, PsdMode::Stage)?;
+    booth.write_psd_export(&adventure, w, h, PsdMode::Adventure)?;
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(adventure.join("atlas.json")).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let pages = manifest["pages"].as_array().ok_or("Missing atlas pages")?;
+    let pages = pages
+        .iter()
+        .map(|page| {
+            image::open(adventure.join(page.as_str().unwrap()))
+                .map(|img| img.to_rgba8())
+                .map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let parts = manifest["parts"].as_array().ok_or("Missing atlas parts")?;
+    if parts.len() <= 1 {
+        return Err("Adventure export did not split the role into visible attachments".into());
+    }
+    for part in parts {
+        let page = &pages[part["page"].as_u64().unwrap() as usize];
+        let r = &part["atlas"];
+        let [x, y, w, h] = ["x", "y", "width", "height"].map(|key| r[key].as_u64().unwrap() as u32);
+        if !(y..y + h).any(|y| (x..x + w).any(|x| page.get_pixel(x, y).0[3] != 0)) {
+            return Err(format!("Fully transparent entry: {}", part["layer"]));
+        }
+    }
+    let transparent = directory.join("transparent");
+    std::fs::create_dir_all(&transparent).map_err(|e| e.to_string())?;
+    booth.switch_background(0);
+    booth.transparent = true;
+    booth.capture_to(&directory.join("reference-transparent.png"), w, h)?;
+    booth.write_psd_export(&transparent, w, h, PsdMode::Stage)?;
+    println!(
+        "Verified {} visible Spine slots on {} atlas page(s)",
+        parts.len(),
+        pages.len()
+    );
+    Ok(())
+}
+
 /// Exercises the actual GPU readback, cloned scene and async ffmpeg lifecycle.
 pub async fn recorder(
     booth: &mut Booth,

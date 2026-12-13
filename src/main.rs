@@ -9,6 +9,7 @@ mod model;
 mod persistence;
 mod preferences;
 mod project;
+mod psd;
 mod recorder;
 mod spine_renderer;
 mod sprite_material;
@@ -73,6 +74,11 @@ async fn main() {
         character.animation_name()
     );
     let mut booth = booth::Booth::new(character).expect("Cannot create booth");
+    if let Some(directory) = std::env::args().skip_while(|arg| arg != "--verify-psd").nth(1) {
+        verification::psd(&mut booth, std::path::Path::new(&directory))
+            .expect("PSD verification failed");
+        return;
+    }
     if let Some(directory) = std::env::args()
         .skip_while(|arg| arg != "--verify-recorder")
         .nth(1)

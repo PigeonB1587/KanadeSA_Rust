@@ -29,6 +29,7 @@ const RATIOS: [(&str, u32, u32); 8] = [
 pub struct BoothUi {
     recorder: crate::recorder::Recorder,
     photo_requested: bool,
+    psd_requested: Option<crate::booth::PsdMode>,
     photo_size: usize,
     gif_size: usize,
     gif_fps: usize,
@@ -66,6 +67,7 @@ impl Default for BoothUi {
         Self {
             recorder: Default::default(),
             photo_requested: false,
+            psd_requested: None,
             photo_size: 1,
             gif_size: 1,
             gif_fps: 1,
@@ -442,6 +444,14 @@ impl BoothUi {
         if self.photo_requested {
             self.photo_requested = false;
             self.take_photo(booth);
+            super::layout::begin();
+        }
+        if let Some(mode) = self.psd_requested.take() {
+            let (width, height) = self.output_size([1280, 1920, 2560][self.photo_size]);
+            match booth.export_psd(width, height, mode) {
+                Ok(path) => notifications::success(format!("PSD saved: {}", path.display())),
+                Err(error) => notifications::error(error),
+            }
             super::layout::begin();
         }
     }

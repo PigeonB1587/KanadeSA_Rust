@@ -110,7 +110,7 @@ impl BoothUi {
         CONTENT_BUTTONS.with(|value| value.set(true));
         CONTENT_TAP.with(|value| value.set(tapped));
         if self.tab == 2 {
-            label("PHOTO & GIF", x, y + 19.0, 12, bold, GRAY, w);
+            label("PHOTO, PSD & GIF", x, y + 19.0, 12, bold, GRAY, w);
             y += 32.0;
             if button(
                 "Photo · PNG (F12)",
@@ -123,6 +123,22 @@ impl BoothUi {
                 self.photo_requested = true;
             }
             y += ROW_STEP;
+            for (title, mode) in [
+                ("PSD: Simple Stage", crate::booth::PsdMode::Stage),
+                ("PSD: Adventure", crate::booth::PsdMode::Adventure),
+            ] {
+                if button(
+                    title,
+                    Rect::new(x, y, w, INSPECTOR_CONTROL_HEIGHT),
+                    font,
+                    hit_mouse,
+                    !self.recorder.busy(),
+                    false,
+                ) {
+                    self.psd_requested = Some(mode);
+                }
+                y += ROW_STEP;
+            }
             let can_record = booth.selected().is_some_and(|c| {
                 c.duration() > 0.0 && c.animation.tracks[c.animation.control_track].speed > 0.0
             });

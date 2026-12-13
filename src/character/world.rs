@@ -2,7 +2,75 @@
 
 use super::*;
 
+pub(crate) struct PosedSlot {
+    pub bone: String,
+    pub name: String,
+    pub mesh: SkeletonCombinedRenderable,
+}
+
 impl Character {
+    pub(crate) fn posed_slots(&mut self, pet: bool) -> Vec<PosedSlot> {
+        let controller = if pet {
+            &mut self.pet
+        } else {
+            &mut self.controller
+        };
+        controller
+            .renderables()
+            .into_iter()
+            .filter_map(|part| {
+                if part.color.a <= 0.0
+                    || part.indices.is_empty()
+                    || part.attachment_renderer_object.is_none()
+                {
+                    return None;
+                }
+                // SimpleDrawer reports the current draw-order position, not the setup slot index.
+                let slot = controller.skeleton.draw_order_at_index(part.slot_index)?;
+                let rgba = |c: rusty_spine::Color| [c.r, c.g, c.b, c.a];
+                let count = part.vertices.len();
+                Some(PosedSlot {
+                    bone: slot.bone().data().name().to_owned(),
+                    name: slot.data().name().to_owned(),
+                    mesh: SkeletonCombinedRenderable {
+                        vertices: part.vertices,
+                        uvs: part.uvs,
+                        indices: part.indices,
+                        colors: vec![rgba(part.color); count],
+                        dark_colors: vec![rgba(part.dark_color); count],
+                        blend_mode: part.blend_mode,
+                        premultiplied_alpha: part.premultiplied_alpha,
+                        attachment_renderer_object: part.attachment_renderer_object,
+                    },
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn draw_isolated_slot(
+        &mut self,
+        view: Mat4,
+        world: Mat4,
+        slot: &mut PosedSlot,
+        target: &macroquad::prelude::RenderTarget,
+    ) {
+        // Capture straight color and coverage using normal blending. The PSD layer
+        // applies the original destination-dependent blend when composited.
+        let blend = std::mem::replace(&mut slot.mesh.blend_mode, rusty_spine::BlendMode::Normal);
+        self.renderer.draw_to(
+            view,
+            world,
+            std::slice::from_ref(&slot.mesh),
+            Some(target.render_pass.raw_miniquad_id()),
+            [
+                target.texture.width() as i32,
+                target.texture.height() as i32,
+            ],
+            None,
+        );
+        slot.mesh.blend_mode = blend;
+    }
+
     pub fn world_matrix(&self, perspective: f32) -> Mat4 {
         let p = &self.placement;
         Mat4::from_translation(Vec3::new(p.position[0], p.height, 0.0))
@@ -33,9 +101,10 @@ impl Character {
         target: &macroquad::prelude::RenderTarget,
     ) {
         let renderables = self.controller.combined_renderables();
+        let world = self.world_matrix(perspective);
         self.renderer.draw_to(
             view,
-            self.world_matrix(perspective),
+            world,
             &renderables,
             Some(target.render_pass.raw_miniquad_id()),
             [
@@ -45,7 +114,7 @@ impl Character {
             None,
         );
     }
-    pub(super) fn pet_matrix(&self, position: [f32; 2], perspective: f32) -> Mat4 {
+    pub(crate) fn pet_matrix(&self, position: [f32; 2], perspective: f32) -> Mat4 {
         Mat4::from_translation(Vec3::new(position[0], position[1], 0.0))
             * Mat4::from_scale(
                 Vec3::new(

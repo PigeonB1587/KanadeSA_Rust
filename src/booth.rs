@@ -157,9 +157,13 @@ pub struct Booth {
 }
 #[derive(Clone, Copy)]
 enum DrawItem {
+    Background,
+    Shadow(usize),
     Layer(usize),
     Character(usize),
     Pet(usize),
+    Gem(usize),
+    Watermark,
 }
 impl Booth {
     pub fn recording_copy(&self) -> Result<Self, String> {
@@ -330,6 +334,8 @@ pub fn unpremultiply(bytes: &mut [u8]) {
 }
 
 mod capture;
+mod psd;
+pub(crate) use psd::PsdMode;
 mod render;
 mod storage;
 #[cfg(test)]

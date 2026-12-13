@@ -50,16 +50,8 @@ impl Booth {
             );
         }
     }
-    pub fn render(&mut self, width: u32, height: u32, capture: bool) -> Result<(), String> {
-        if self.target.texture.width() as u32 != width
-            || self.target.texture.height() as u32 != height
-        {
-            self.target = render_target(width, height);
-            self.target.texture.set_filter(FilterMode::Linear);
-        }
-        let bg = self.backgrounds[self.background].clone();
-        let transparent = capture && self.transparent && bg.transparency_option;
-        let hide_background = transparent || (capture && bg.go_solid_on_record);
+    pub(crate) fn sprite_paths(&self, hide_background: bool) -> Vec<String> {
+        let bg = &self.backgrounds[self.background];
         let mut paths = vec!["booth/shadow.png".into(), "booth/watermark.png".into()];
         if !hide_background {
             paths.push(resource_path(&bg.img));
@@ -70,10 +62,49 @@ impl Booth {
                 paths.push(format!("booth/gems/gem_{}.png", (c.level / 10).min(99)));
             }
         }
-        for path in paths {
+        paths
+    }
+
+    pub fn render(&mut self, width: u32, height: u32, capture: bool) -> Result<(), String> {
+        let (bg, hide_background, clear) = self.prepare_render(capture)?;
+        let size = vec2(width as f32, height as f32);
+        self.begin_render(size, clear);
+        let view = Self::render_view(size);
+        for item in self.draw_items(&bg, hide_background) {
+            self.draw_item(item, &bg, size, view);
+        }
+        Self::end_render();
+        Ok(())
+    }
+
+    pub(super) fn prepare_render(
+        &mut self,
+        capture: bool,
+    ) -> Result<(Background, bool, Color), String> {
+        let bg = self.backgrounds[self.background].clone();
+        let transparent = capture && self.transparent && bg.transparency_option;
+        let hide_background = transparent || (capture && bg.go_solid_on_record);
+        for path in self.sprite_paths(hide_background) {
             self.load_sprite(&path)?;
         }
-        let size = vec2(width as f32, height as f32);
+        let clear = if transparent {
+            BLANK
+        } else if hide_background {
+            Color::new(bg.color[0], bg.color[1], bg.color[2], 1.0)
+        } else {
+            BLACK
+        };
+        Ok((bg, hide_background, clear))
+    }
+
+    pub(super) fn begin_render(&mut self, size: Vec2, clear: Color) {
+        let (width, height) = (size.x as u32, size.y as u32);
+        if self.target.texture.width() as u32 != width
+            || self.target.texture.height() as u32 != height
+        {
+            self.target = render_target(width, height);
+            self.target.texture.set_filter(FilterMode::Linear);
+        }
         // With negative zoom, canvas Y is down inside the offscreen framebuffer.
         set_camera(&Camera2D {
             target: size * 0.5,
@@ -81,48 +112,103 @@ impl Booth {
             render_target: Some(self.target.clone()),
             ..Default::default()
         });
-        clear_background(if transparent {
-            Color::new(0.0, 0.0, 0.0, 0.0)
-        } else if hide_background {
-            Color::new(bg.color[0], bg.color[1], bg.color[2], 1.0)
-        } else {
-            BLACK
-        });
+        clear_background(clear);
         gl_use_material(&self.sprite_material);
-        if !hide_background {
-            self.sprite(
-                &resource_path(&bg.img),
-                [0.0, 0.0],
-                [UNITY_SCALE; 2],
-                Color::new(bg.color[0], bg.color[1], bg.color[2], 1.0),
-                size,
-            );
-        }
-        let count = self.active_count();
-        // Shadows are the Unity Shadow sorting layer, below every default layer.
-        for c in self.characters.iter().take(if self.render_options.shadows {
-            count
-        } else {
-            0
-        }) {
-            let p = &c.placement;
-            let scale = perspective(&bg, p.position[1]) * 0.9 * p.scale;
-            let center = world_to_canvas(p.position, size);
-            if let Some((texture, _)) = self.sprites.get("booth/shadow.png") {
-                let extent = vec2(2.59, 0.62) * scale * size.y / (2.0 * camera_half_height(size));
-                draw_texture_ex(
-                    texture,
-                    center.x - extent.x * 0.5,
-                    center.y - extent.y * 0.5,
-                    Color::new(1.0, 1.0, 1.0, p.shadow_alpha),
-                    DrawTextureParams {
-                        dest_size: Some(extent),
-                        ..Default::default()
-                    },
+    }
+
+    pub(super) fn draw_item(&mut self, item: DrawItem, bg: &Background, size: Vec2, view: Mat4) {
+        match item {
+            DrawItem::Background => {
+                self.sprite(
+                    &resource_path(&bg.img),
+                    [0.0, 0.0],
+                    [UNITY_SCALE; 2],
+                    Color::new(bg.color[0], bg.color[1], bg.color[2], 1.0),
+                    size,
                 );
             }
+            DrawItem::Shadow(i) => {
+                let c = &self.characters[i];
+                let p = &c.placement;
+                let scale = perspective(&bg, p.position[1]) * 0.9 * p.scale;
+                let center = world_to_canvas(p.position, size);
+                if let Some((texture, _)) = self.sprites.get("booth/shadow.png") {
+                    let extent =
+                        vec2(2.59, 0.62) * scale * size.y / (2.0 * camera_half_height(size));
+                    draw_texture_ex(
+                        texture,
+                        center.x - extent.x * 0.5,
+                        center.y - extent.y * 0.5,
+                        Color::new(1.0, 1.0, 1.0, p.shadow_alpha),
+                        DrawTextureParams {
+                            dest_size: Some(extent),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+            DrawItem::Layer(i) => {
+                let l = &bg.layers[i];
+                self.sprite(
+                    &resource_path(&l.img),
+                    [l.offset_x * UNITY_SCALE, l.offset_y * UNITY_SCALE],
+                    [UNITY_SCALE; 2],
+                    WHITE,
+                    size,
+                );
+            }
+            DrawItem::Character(i) => {
+                let c = &mut self.characters[i];
+                let scale = perspective(&bg, c.placement.position[1]);
+                c.draw_world(view, scale, &self.target);
+            }
+            DrawItem::Gem(i) => {
+                let c = &self.characters[i];
+                let scale = perspective(bg, c.placement.position[1]);
+                if let Some((pos, scale, alpha)) = c.gem(scale).filter(|_| self.render_options.gems)
+                {
+                    let path = format!("booth/gems/gem_{}.png", (c.level / 10).min(99));
+                    self.sprite(&path, pos, scale, Color::new(1.0, 1.0, 1.0, alpha), size);
+                }
+            }
+            DrawItem::Pet(i) => {
+                let c = &mut self.characters[i];
+                let pos = c.pet_position(perspective(&bg, c.placement.position[1]));
+                c.draw_pet(view, pos, perspective(&bg, pos[1]), &self.target);
+            }
+            DrawItem::Watermark => {
+                let s = size.y / 1080.0;
+                if let Some((texture, _)) = self.sprites.get("booth/watermark.png") {
+                    let x = if self.watermark == Watermark::Right {
+                        size.x - 250.0 * s
+                    } else {
+                        30.0 * s
+                    };
+                    draw_texture_ex(
+                        texture,
+                        x,
+                        size.y - 153.0 * s,
+                        WHITE,
+                        DrawTextureParams {
+                            dest_size: Some(vec2(220.0, 128.0) * s),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
         }
-        let mut sorted: Vec<(f32, DrawItem)> = vec![];
+    }
+
+    pub(super) fn draw_items(&self, bg: &Background, hide_background: bool) -> Vec<DrawItem> {
+        let mut items = Vec::new();
+        if !hide_background {
+            items.push(DrawItem::Background);
+        }
+        let count = self.active_count();
+        if self.render_options.shadows {
+            items.extend((0..count).map(DrawItem::Shadow));
+        }
+        let mut sorted = Vec::new();
         if !hide_background {
             for (i, l) in bg.layers.iter().enumerate() {
                 sorted.push(((l.offset_y + l.z_offset) * UNITY_SCALE, DrawItem::Layer(i)));
@@ -132,78 +218,47 @@ impl Booth {
             sorted.push((c.placement.position[1], DrawItem::Character(i)));
             if self.render_options.pets && c.has_pet() {
                 sorted.push((
-                    c.pet_position(perspective(&bg, c.placement.position[1]))[1],
+                    c.pet_position(perspective(bg, c.placement.position[1]))[1],
                     DrawItem::Pet(i),
                 ));
             }
         }
         // Stable ordering matches Unity at equal depth; smaller Z draws last.
         sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
-        sorted.reverse();
-        let half_height = camera_half_height(size);
-        let view = Mat4::orthographic_rh_gl(
-            -half_height * size.x / size.y,
-            half_height * size.x / size.y,
-            -half_height,
-            half_height,
-            -1.0,
-            1.0,
-        );
-        for (_, item) in sorted {
-            match item {
-                DrawItem::Layer(i) => {
-                    let l = &bg.layers[i];
-                    self.sprite(
-                        &resource_path(&l.img),
-                        [l.offset_x * UNITY_SCALE, l.offset_y * UNITY_SCALE],
-                        [UNITY_SCALE; 2],
-                        WHITE,
-                        size,
-                    );
-                }
-                DrawItem::Character(i) => {
-                    let c = &mut self.characters[i];
-                    let scale = perspective(&bg, c.placement.position[1]);
-                    c.draw_world(view, scale, &self.target);
-                    if let Some((pos, scale, alpha)) =
-                        c.gem(scale).filter(|_| self.render_options.gems)
-                    {
-                        let path = format!("booth/gems/gem_{}.png", (c.level / 10).min(99));
-                        self.sprite(&path, pos, scale, Color::new(1.0, 1.0, 1.0, alpha), size);
-                    }
-                }
-                DrawItem::Pet(i) => {
-                    let c = &mut self.characters[i];
-                    let pos = c.pet_position(perspective(&bg, c.placement.position[1]));
-                    c.draw_pet(view, pos, perspective(&bg, pos[1]), &self.target);
+        for (_, item) in sorted.into_iter().rev() {
+            items.push(item);
+            if let DrawItem::Character(i) = item {
+                let c = &self.characters[i];
+                if self.render_options.gems
+                    && c.gem(perspective(bg, c.placement.position[1])).is_some()
+                {
+                    items.push(DrawItem::Gem(i));
                 }
             }
         }
         if self.watermark != Watermark::Hidden {
-            let s = size.y / 1080.0;
-            if let Some((texture, _)) = self.sprites.get("booth/watermark.png") {
-                let x = if self.watermark == Watermark::Right {
-                    size.x - 250.0 * s
-                } else {
-                    30.0 * s
-                };
-                draw_texture_ex(
-                    texture,
-                    x,
-                    size.y - 153.0 * s,
-                    WHITE,
-                    DrawTextureParams {
-                        dest_size: Some(vec2(220.0, 128.0) * s),
-                        ..Default::default()
-                    },
-                );
-            }
+            items.push(DrawItem::Watermark);
         }
+        items
+    }
+
+    pub(super) fn render_view(size: Vec2) -> Mat4 {
+        let half = camera_half_height(size);
+        Mat4::orthographic_rh_gl(
+            -half * size.x / size.y,
+            half * size.x / size.y,
+            -half,
+            half,
+            -1.0,
+            1.0,
+        )
+    }
+
+    pub(super) fn end_render() {
         unsafe {
             get_internal_gl().flush();
         }
         gl_use_default_material();
         set_default_camera();
-        Ok(())
     }
 }
