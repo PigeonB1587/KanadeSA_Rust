@@ -1,0 +1,176 @@
+//! Preview animal and cosmetic rarity from the PlayFab catalog, keyed by inventory ID.
+use macroquad::prelude::{Color, WHITE};
+use serde::Deserialize;
+use std::{collections::HashMap, sync::OnceLock};
+
+const STANDARD: &str = "icons/ui/Non_Premium_Icons_All_round.png";
+const DARK_GRAY: Color = Color::new(44.0 / 255.0, 46.0 / 255.0, 58.0 / 255.0, 1.0);
+const PREMIUM: [&str; 4] = [
+    "icons/ui/Premium_Icons_Uncommon_round.png",
+    "icons/ui/Premium_Icons_Rare_round.png",
+    "icons/ui/Premium_Icons_Epic_round.png",
+    "icons/ui/Premium_Icons_Legendary_round.png",
+];
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Rarity {
+    tier: Option<u8>,
+    premium: bool,
+}
+
+impl Rarity {
+    pub(super) fn background(self) -> (&'static str, Color) {
+        let Some(tier @ 1..=4) = self.tier else {
+            return (STANDARD, DARK_GRAY);
+        };
+        let index = usize::from(tier - 1);
+        if self.premium {
+            (PREMIUM[index], WHITE)
+        } else {
+            static COLORS: OnceLock<[Color; PREMIUM.len()]> = OnceLock::new();
+            let colors = COLORS.get_or_init(|| PREMIUM.map(center_color));
+            (STANDARD, colors[index])
+        }
+    }
+}
+
+fn center_color(path: &str) -> Color {
+    match crate::assets::decode_png(crate::assets::path(path)) {
+        Ok(image) => {
+            let color = image.get_pixel(u32::from(image.width / 2), u32::from(image.height / 2));
+            if color.a > 0.0 {
+                Color { a: 1.0, ..color }
+            } else {
+                DARK_GRAY
+            }
+        }
+        Err(error) => {
+            tracing::warn!("Cannot sample Preview rarity color: {error}");
+            DARK_GRAY
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct Response {
+    data: Catalog,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Catalog {
+    catalog: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Entry {
+    item_id: String,
+    custom_data: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct CustomData {
+    rarity: Option<String>,
+}
+
+fn index(response: Response) -> HashMap<String, Rarity> {
+    response
+        .data
+        .catalog
+        .into_iter()
+        .map(|entry| {
+            let tier = entry
+                .custom_data
+                .as_deref()
+                .and_then(|value| serde_json::from_str::<CustomData>(value).ok())
+                .and_then(|data| data.rarity?.parse::<u8>().ok())
+                .filter(|&tier| tier <= 5);
+            let premium = entry.tags.iter().any(|tag| tag == "vip");
+            (entry.item_id, Rarity { tier, premium })
+        })
+        .collect()
+}
+
+pub(super) fn lookup(id: &str) -> Rarity {
+    static ITEMS: OnceLock<HashMap<String, Rarity>> = OnceLock::new();
+    ITEMS
+        .get_or_init(|| match crate::assets::read_config("catalog") {
+            Ok(response) => index(response),
+            Err(error) => {
+                tracing::warn!("Cannot load Preview cosmetic rarity: {error}");
+                HashMap::new()
+            }
+        })
+        .get(id)
+        .copied()
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_nested_rarity_and_the_exact_vip_tag() {
+        let entries = index(
+            serde_json::from_str(
+                r#"{"data":{"Catalog":[
+            {"ItemId":"rare","CustomData":"{\"Rarity\":\"2\"}","Tags":["vip"]},
+            {"ItemId":"non-premium","CustomData":"{\"Rarity\":\"2\"}","Tags":["not-vip"]},
+            {"ItemId":"invalid","CustomData":"not json"},
+            {"ItemId":"unknown","CustomData":"{\"Rarity\":\"9\"}"}
+        ]}}"#,
+            )
+            .unwrap(),
+        );
+        assert!(entries["rare"] > entries["non-premium"]);
+        assert_eq!(
+            entries["rare"].background(),
+            ("icons/ui/Premium_Icons_Rare_round.png", WHITE)
+        );
+        assert_eq!(entries["non-premium"].background().0, STANDARD);
+        assert!(entries["invalid"] == Rarity::default());
+        assert!(entries["unknown"] == Rarity::default());
+    }
+
+    #[test]
+    fn all_backgrounds_decode_with_their_exact_asset_names() {
+        for (tier, (name, [r, g, b])) in [
+            ("Uncommon", [148, 223, 57]),
+            ("Rare", [0, 183, 247]),
+            ("Epic", [134, 50, 198]),
+            ("Legendary", [222, 164, 0]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let tier = Some(tier as u8 + 1);
+            let (path, tint) = Rarity {
+                tier,
+                premium: true,
+            }
+            .background();
+            assert_eq!(path, format!("icons/ui/Premium_Icons_{name}_round.png"));
+            assert_eq!(tint, WHITE);
+            assert_eq!(
+                Rarity {
+                    tier,
+                    premium: false
+                }
+                .background(),
+                (STANDARD, Color::from_rgba(r, g, b, 255))
+            );
+        }
+        assert_eq!(center_color(STANDARD), WHITE);
+        assert_eq!(center_color("missing-test-background.png"), DARK_GRAY);
+        for tier in [None, Some(0), Some(5)] {
+            for premium in [false, true] {
+                assert_eq!(Rarity { tier, premium }.background(), (STANDARD, DARK_GRAY));
+            }
+        }
+    }
+}

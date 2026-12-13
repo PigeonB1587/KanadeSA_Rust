@@ -6,6 +6,7 @@ use rusty_spine::controller::SkeletonCombinedRenderable;
 use std::{collections::BTreeSet, sync::mpsc, thread};
 
 mod catalog;
+mod rarity;
 mod view;
 pub(crate) use view::info::Info;
 

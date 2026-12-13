@@ -1,4 +1,6 @@
 //! Localized inventory search and category indexing.
+use super::rarity::{self, Rarity};
+use std::cmp::Reverse;
 use unicode_normalization::UnicodeNormalization;
 
 fn normalize(text: &str, japanese: bool) -> String {
@@ -51,10 +53,10 @@ pub(super) fn filter(
     };
     let japanese = wardrobe.language == "japanese";
     let query = normalize(search, japanese);
-    let filtered: Vec<usize> = (0..total)
+    let mut filtered: Vec<usize> = (0..total)
         .filter(|&index| {
             let (_, id) = entry(wardrobe, tab, index);
-            let name = if tab > 0 && tab < 6 && index == 0 {
+            let name = if is_empty_cosmetic(tab, index) {
                 wardrobe.search_name("None")
             } else {
                 wardrobe.search_name(id)
@@ -62,6 +64,11 @@ pub(super) fn filter(
             matches_query(&normalize(name, japanese), &normalize(id, japanese), &query)
         })
         .collect();
+    if tab < 6 {
+        sort_by_rarity(&mut filtered, tab, |index| {
+            rarity::lookup(entry(wardrobe, tab, index).1)
+        });
+    }
     let selected = if tab == 0 {
         wardrobe.current_character
     } else if tab < 6 {
@@ -74,10 +81,48 @@ pub(super) fn filter(
     (filtered, total, selected)
 }
 
+pub(super) fn is_empty_cosmetic(tab: usize, index: usize) -> bool {
+    (1..6).contains(&tab) && index == 0
+}
+
+fn sort_by_rarity(indices: &mut [usize], tab: usize, rarity: impl Fn(usize) -> Rarity) {
+    indices.sort_by_cached_key(|&index| (!is_empty_cosmetic(tab, index), Reverse(rarity(index))));
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{matches_query, normalize};
+    use super::{matches_query, normalize, rarity, sort_by_rarity};
     use std::collections::HashMap;
+    #[test]
+    fn cosmetic_order_keeps_none_first_and_uses_premium_as_a_tiebreaker() {
+        let ids = [
+            "None",
+            "ClothesSuitBlack",    // Epic, non-premium
+            "HatCrown",            // Epic, premium
+            "HatHelmetSAW",        // Rare, premium
+            "ClothesPrincessPink", // Legendary, non-premium
+            "GlassesHearts",       // Epic, premium
+            "missing-from-catalog",
+            "HatBeanieBlue", // Special, non-premium
+        ];
+        let mut indices = [1, 2, 3, 4, 5, 6, 7, 0];
+        sort_by_rarity(&mut indices, 1, |index| rarity::lookup(ids[index]));
+        assert_eq!(indices, [0, 7, 4, 2, 5, 1, 3, 6]);
+    }
+
+    #[test]
+    fn animals_rank_base_and_skin_ids_without_pinning_the_first_animal() {
+        let ids = [
+            "CharFox",
+            "CharFox_SkinYellow",
+            "CharFox_SkinFire",
+            "CharFox_SkinRotting",
+        ];
+        let mut indices = [0, 1, 2, 3];
+        sort_by_rarity(&mut indices, 0, |index| rarity::lookup(ids[index]));
+        assert_eq!(indices, [3, 2, 1, 0]);
+    }
+
     #[test]
     fn japanese_search_matches_unity_kana_and_width_rules() {
         assert_eq!(normalize("ＦＯＸ ｷﾂﾈ", true), normalize("fox きつね", true));

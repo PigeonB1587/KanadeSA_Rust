@@ -21,6 +21,7 @@ pub(super) struct Browser {
     category_scroll: f32,
     category_drag: crate::gui::drag_scroll::DragScroll,
     cache: crate::gui::icons::IconCache,
+    background_cache: crate::gui::thumbnails::Cache,
     category_cache: crate::gui::icons::IconCache,
     sparkle_cache: crate::gui::icons::IconCache,
     preview_tab: Option<usize>,
@@ -189,6 +190,7 @@ impl Browser {
         self.scroll.resize(categories, 0.0);
         self.tab = self.tab.min(categories - 1);
         self.cache.begin_frame();
+        self.background_cache.begin_frame();
         self.sparkle_cache.begin_frame();
         if let Some(query) = self.native_input.poll() {
             self.query = query.chars().filter(|c| !c.is_control()).take(80).collect();

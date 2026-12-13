@@ -1,7 +1,8 @@
 //! Virtualized inventory cells and scrollbar.
 use super::super::{
     Intent,
-    catalog::{entry, filter},
+    catalog::{entry, filter, is_empty_cosmetic},
+    rarity,
 };
 use super::{ACCENT, Browser, text};
 use crate::character::Character;
@@ -132,6 +133,34 @@ impl Browser {
                     Color::from_rgba(44, 46, 58, 255)
                 },
             );
+            if self.tab < 6 && !is_empty_cosmetic(self.tab, index) {
+                let (path, tint) = rarity::lookup(id).background();
+                if let Some(texture) = self.background_cache.get(path, false, || {
+                    match crate::assets::decode_png(crate::assets::path(path)) {
+                        Ok(image) => {
+                            let texture = Texture2D::from_image(&image);
+                            texture.set_filter(FilterMode::Linear);
+                            Some(texture)
+                        }
+                        Err(error) => {
+                            tracing::warn!("Cannot load Preview cosmetic background: {error}");
+                            None
+                        }
+                    }
+                }) {
+                    let inset = if index == selected || hit { 2.0 } else { 0.0 };
+                    draw_texture_ex(
+                        texture,
+                        r.x + inset,
+                        r.y + inset,
+                        tint,
+                        DrawTextureParams {
+                            dest_size: Some(vec2(r.w - 2.0 * inset, r.h - 2.0 * inset)),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
             if let Some(texture) = self.cache.get(icon, false) {
                 let inset = 3.0;
                 let image = Rect::new(
