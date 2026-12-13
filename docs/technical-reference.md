@@ -130,7 +130,7 @@ Debian/Ubuntu：`sudo apt install libasound2-dev`）。缺失时链接器会报�
 装备采用平级分类：`Weapon-Melee`、`Weapon-AK47`、`Weapon-UZI` 等，不提供投掷物分类入口；
 每种枪单独分类，分类内选择皮肤，不再合成枪械 None。`Umbrella`、`Pet` 和 `Emote` 独立选择。
 所有配置列表保留原始顺序和原有空项，不人为插入 None；默认选择第一项（伞为红伞，宠物第一项为配置原有的空宠物）。新角色的实际近战和表情也默认第一项，旧存档保留已保存的实际选择。
-Preview 使用共享资源但独立控制器的试穿实体；武器/表情选择只编辑搭配并在 Preview 试用，不改变照相亭当前武器、表情或动作进度。所有枪皮分别保留选择，切换到另一把枪不会丢失配置；Emotes 严格保留原 JSON 的 74 项顺序，第一项为默认舞蹈，不插入 None。返回后通过照相亭图标选择实际使用内容。
+Preview 使用共享资源但独立控制器的试穿实体；武器/表情选择只编辑搭配并在 Preview 试用，不改变照相亭当前武器、表情或动作进度。所有枪皮分别保留选择，切换到另一把枪不会丢失配置；Emotes 按 `_emotes.json` 顺序显示，第一项为默认舞蹈，不插入 None。返回后通过照相亭图标选择实际使用内容。
 图标路径为 `assets/icons/{配置 icon 转小写}.png`；枪械按 `weapon.icon + skinNames[index]` 拼接。缺省、假路径或加载失败统一采用 Unity 的 `UI/InventoryIcons/item_rejection_letter`，不会以 None 圆叉代替无图标物品。
 特殊伞通过独立 atlas 重映射模板，GEM 随等级变化；宠物继承角色颜色，不提供点击触摸动作彩蛋。
 

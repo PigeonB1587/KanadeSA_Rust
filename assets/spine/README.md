@@ -23,7 +23,10 @@ assets/spine/
   带进代码。
 - 当前角色的 atlas 原贴图名为 `Character_full.png` / `Character_full_2.png` ...，已重命名
   并同步修改 `skeleton.atlas` 中的分页文件名。
-- 本资源来自同级 Unity 参考工程 `../KanadeSA`（只读工程，未做任何修改）。
+- 当前角色、宠物和伞资源来自 `../royale-game-mini/raw-unity-project/ExportedProject/Assets/Resources/`。
+  角色使用 `characters/Character.skel.skel` 和 `characters/Character_full.atlas.atlas`，
+  宠物使用 `pets/mini animals` 的骨骼、图集和贴图，伞使用 `umbrella/full/` 的原图。
+- `_emotes.json` 在解包清单末尾保留了 6 个新骨骼仍支持的旧表情，供已有项目继续引用。
 - Spine 运行时版本必须与资源版本匹配：当前资源为 Spine **4.2**，对应 `rusty_spine` 0.8。
-- 伞 atlas 保留模板尺寸和 linked mesh deform 身份；可用 `tools/import_unity_booth.py` 只读重新导入。
+- 伞 atlas 保留模板尺寸和 linked mesh deform 身份。`tools/import_unity_booth.py` 面向旧版 `../KanadeSA` 目录，运行时会覆盖宠物、伞和表情配置。
 - 等级 GEM、影子和水印位于 `assets/booth/`，同目录 `sprites.json` 保存图片导入元数据。

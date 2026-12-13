@@ -150,6 +150,14 @@ fn configured_outfits_and_characters_rebuild_without_residue() {
             .unwrap(),
     );
     let mut wardrobe = Wardrobe::load(data.clone(), atlas, "Fox/-Fox").unwrap();
+    assert_eq!(
+        wardrobe.characters.len(),
+        read::<Vec<CharacterItem>>("characters").unwrap().len(),
+        "All configured skins and base skins must exist in the skeleton"
+    );
+    // Equipment attachments are copied on every rebuild. Compare only the
+    // shared character attachments when checking that clothing was cleared.
+    wardrobe.equipment = EquipmentData::default();
     let mut controller =
         SkeletonController::new(data.clone(), Arc::new(AnimationStateData::new(data)));
     wardrobe.apply(&mut controller).unwrap();

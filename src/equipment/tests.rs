@@ -62,7 +62,14 @@ fn flat_weapons_use_stable_skins_and_composed_icon_paths() {
                     .is_none_or(|index| catalog.weapons[index].weapon_class != "Grenade")
             })
     );
-    assert_eq!(catalog.categories[0].entries.len(), 386);
+    assert_eq!(
+        catalog.categories[0].entries.len(),
+        catalog
+            .weapons
+            .iter()
+            .filter(|weapon| weapon.weapon_class == "Melee")
+            .count()
+    );
     let ak = catalog
         .categories
         .iter()
@@ -107,7 +114,7 @@ fn preview_loadout_keeps_each_gun_skin_and_never_selects_booth_equipment() {
             catalog.choose(&mut equipment, category, chosen);
             assert_eq!(catalog.selected(&equipment, category), chosen);
         } else if matches!(c.kind, CategoryKind::Emote) {
-            assert_eq!(c.entries.len(), 74);
+            assert_eq!(c.entries.len(), catalog.emotes.len());
             assert_eq!(c.entries[0].id, "EmoteDanceBasic");
             for (index, e) in c.entries.iter().enumerate() {
                 assert_eq!(e.id, catalog.emotes[index].id);
