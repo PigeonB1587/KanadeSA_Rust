@@ -100,11 +100,16 @@ impl Router {
         }
         let pos = layout::mouse();
         let list = f.scroll.iter().find(|s| s.area.contains(pos)).copied();
-        let wheel = mouse_wheel().1;
+        let (x, y) = mouse_wheel();
+        let wheel = if list.is_some_and(Scroll::horizontal) && x.abs() > y.abs() {
+            x
+        } else {
+            y
+        };
         if wheel != 0.
             && let Some(s) = list
         {
-            scroll(s, offsets, wheel < 0., 1);
+            offsets.shift(s, -wheel.clamp(-4., 4.) * 66., false);
             return None;
         }
         if is_key_pressed(KeyCode::PageUp) || is_key_pressed(KeyCode::PageDown) {
@@ -112,7 +117,15 @@ impl Router {
                 .and_then(|h| f.scroll.iter().find(|s| s.area.contains(h.rect.center())))
                 .copied();
             if let Some(s) = active.or(list).or_else(|| f.scroll.last().copied()) {
-                scroll(s, offsets, is_key_pressed(KeyCode::PageDown), s.page);
+                offsets.shift(
+                    s,
+                    if is_key_pressed(KeyCode::PageDown) {
+                        s.page()
+                    } else {
+                        -s.page()
+                    },
+                    false,
+                );
                 self.page_focus = Some(s.id);
             }
             return None;
@@ -156,9 +169,10 @@ impl Router {
             match self.gesture {
                 Gesture::Slider(r, m) => return Some((m, ((pos.x - r.x) / r.w).clamp(0., 1.))),
                 Gesture::Press(start, _, Some(s)) | Gesture::Scrolling(start, s)
-                    if (start.y - pos.y).abs() > 20. =>
+                    if matches!(self.gesture, Gesture::Scrolling(..))
+                        || s.axis(start - pos).abs() > GAP =>
                 {
-                    scroll(s, offsets, pos.y < start.y, 1);
+                    offsets.shift(s, s.axis(start - pos), true);
                     self.gesture = Gesture::Scrolling(pos, s);
                 }
                 _ => {}
@@ -170,18 +184,6 @@ impl Router {
     }
 }
 use super::design::GAP;
-fn scroll(s: Scroll, o: &mut Offsets, down: bool, n: usize) {
-    let i = o.get(s.id).min(s.max);
-    o.set(
-        s.id,
-        if down {
-            (i + s.step * n).min(s.max)
-        } else {
-            i.saturating_sub(s.step * n)
-        },
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

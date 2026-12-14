@@ -92,7 +92,7 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
     );
     let area = Rect::new(r.x + 36., r.y + 74., 702., 440.);
     if emotes {
-        let first = f.list(List::Gear, area, catalog.emotes.len(), 8, 8, o);
+        let first = o.get(List::Gear) as usize;
         wheel(f, w, area.center(), first);
         let page = format!("{} / {}", first / 8 + 1, catalog.emotes.len().div_ceil(8));
         f.label(
@@ -116,11 +116,12 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
         }
     } else {
         let gear = catalog.booth_weapons(&w.equipment);
-        let first = f.list(List::Gear, area, gear.len(), 24, 6, o);
-        for (i, e) in gear.iter().enumerate().skip(first).take(24) {
+        let window = f.list(List::Gear, area, gear.len(), 108., 6, o);
+        let first = window.first;
+        for (i, e) in gear.iter().enumerate().skip(first).take(window.count) {
             let tile = Rect::new(
                 area.x + ((i - first) % 6) as f32 * 114.,
-                area.y + ((i - first) / 6) as f32 * 108.,
+                area.y + ((i - first) / 6) as f32 * 108. - window.shift,
                 108.,
                 102.,
             );
@@ -146,11 +147,12 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
             );
             f.hit(tile, Msg::Gear(i));
         }
+        f.end_list(window);
     }
     f.button(
         Rect::new(r.center().x - 154., r.bottom() - 58., 308., ROW),
         if emotes {
-            "使用更衣室配置的表情"
+            "使用已配置的表情"
         } else {
             "空手"
         },
@@ -173,25 +175,14 @@ fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
         let pos = center + axis * 154.;
         let r = Rect::new(pos.x - 54., pos.y - 50., 108., 100.);
         let bg = center + axis * 157.;
-        let tint = if w.equipment.emote.as_ref() == Some(&e.id) {
-            MINT
-        } else {
-            WHEEL[i % 4]
-        };
+        let tint = super::style::emote_color(&e.id);
         f.art(
-            Rect::new(bg.x - 85., bg.y - 61., 170., 122.),
+            Rect::new(bg.x - 73., bg.y - 53., 146., 106.),
             "assets/ui/studio/EmoteWheelBackingMask.png",
             tint,
             a,
         );
-        f.image(Rect { h: 76., ..r }, format!("@{}", e.icon));
-        let tag = Rect {
-            y: r.y + 75.,
-            h: 24.,
-            ..r
-        };
-        f.shape(tag, Shape::Button, INK);
-        f.label(tag, w.display_name(&e.id), SMALL, WHITE);
+        f.image(super::layout::inset(r, 10.), format!("@{}", e.icon));
         f.wedge(r, center, i);
     }
     f.label(

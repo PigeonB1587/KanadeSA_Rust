@@ -22,6 +22,7 @@ pub enum Stage {
 }
 
 pub struct Loading {
+    pub(crate) window: crate::gui::platform::WindowSize,
     pub lobby: Lobby,
     bold: Option<Font>,
     light: bool,
@@ -31,6 +32,7 @@ pub struct Loading {
 impl Loading {
     pub fn new(light: bool) -> Result<Self, String> {
         Ok(Self {
+            window: Default::default(),
             light,
             renderer: Renderer::new()?,
             lobby: Lobby::new(),
@@ -39,7 +41,7 @@ impl Loading {
     }
 
     pub async fn frame(&self, stage: Stage) {
-        crate::gui::platform::enforce_size();
+        self.window.enforce();
         let status = match stage {
             Stage::Fonts | Stage::Character | Stage::Scene => "Opening KanadeSA Rust",
             Stage::Textures => "Opening Photo Booth",
@@ -51,7 +53,7 @@ impl Loading {
         let width = (layout::size().x - 24.0).clamp(1.0, 320.0);
         let panel = Rect::new(center.x - width * 0.5, center.y - 94.0, width, 188.0);
         self.renderer.opening(panel, self.light);
-        self.lobby.draw_fox(center - vec2(0.0, 18.0), 118.0);
+        self.lobby.draw_fox(center - vec2(0.0, 18.0), 76.0);
         if let Some(font) = &self.bold {
             label(
                 font,

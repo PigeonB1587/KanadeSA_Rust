@@ -7,9 +7,12 @@ pub(super) const MOVE_ICON: &str = "assets/ui/studio/BoothMoveIcon.png";
 #[derive(Clone)]
 pub(super) enum Paint {
     Shape(Shape, Color),
-    Text(String, u16, Color),
-    Image(String, Color, f32),
+    Text(String, u16, Color, bool),
+    Image(String, Color, f32, f32),
     Solid(Color),
+    Clip(bool, f32, f32),
+    EndClip,
+    Viewport(bool),
 }
 pub(super) struct Hit {
     pub rect: Rect,
@@ -18,15 +21,23 @@ pub(super) struct Hit {
     sector: Option<(Vec2, usize)>,
 }
 impl Hit {
+    pub fn translate(&mut self, delta: Vec2) {
+        self.rect.x += delta.x;
+        self.rect.y += delta.y;
+        if let Some((center, _)) = &mut self.sector {
+            *center += delta;
+        }
+    }
     pub fn contains(&self, p: Vec2) -> bool {
         let Some((center, index)) = self.sector else {
             return self.rect.contains(p);
         };
         let v = p - center;
-        let sector = (v.x.atan2(-v.y) / std::f32::consts::FRAC_PI_4)
-            .round()
-            .rem_euclid(8.) as usize;
-        (96.0..=218.0).contains(&v.length()) && sector == index
+        let angle = v.x.atan2(-v.y) / std::f32::consts::FRAC_PI_4;
+        let sector = angle.round().rem_euclid(8.) as usize;
+        (105.0..=210.0).contains(&v.length())
+            && (angle - angle.round()).abs() < 0.45
+            && sector == index
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -46,26 +57,67 @@ pub(super) enum List {
     Gear,
     Categories,
     Items,
+    Animals,
 }
 #[derive(Clone, Copy)]
 pub(super) struct Scroll {
     pub id: List,
     pub area: Rect,
-    pub max: usize,
-    pub step: usize,
-    pub page: usize,
+    pub max: f32,
+}
+impl Scroll {
+    pub fn horizontal(self) -> bool {
+        self.id == List::Animals
+    }
+    pub fn axis(self, v: Vec2) -> f32 {
+        if self.horizontal() { v.x } else { v.y }
+    }
+    pub fn page(self) -> f32 {
+        self.axis(self.area.size())
+    }
+}
+#[derive(Default, Clone, Copy)]
+struct Offset {
+    pos: f32,
+    target: f32,
 }
 #[derive(Default)]
-pub(super) struct Offsets([usize; 6]);
+pub(super) struct Offsets([Offset; 7]);
 impl Offsets {
-    pub fn get(&self, id: List) -> usize {
-        self.0[id as usize]
+    pub fn get(&self, id: List) -> f32 {
+        self.0[id as usize].pos
     }
     pub fn set(&mut self, id: List, value: usize) {
-        self.0[id as usize] = value;
+        let pos = value as f32;
+        self.0[id as usize] = Offset { pos, target: pos };
+    }
+    pub fn shift(&mut self, s: Scroll, delta: f32, drag: bool) {
+        let v = &mut self.0[s.id as usize];
+        let start = if drag { v.pos } else { v.target };
+        v.target = (start.min(s.max) + delta).clamp(0., s.max);
+        if drag {
+            v.pos = v.target;
+        }
+    }
+    pub fn tick(&mut self, dt: f32) {
+        for v in &mut self.0 {
+            v.pos += (v.target - v.pos) * (1. - (-16. * dt).exp());
+            if (v.target - v.pos).abs() < 0.05 {
+                v.pos = v.target;
+            }
+        }
     }
 }
+pub(super) struct Window {
+    pub first: usize,
+    pub count: usize,
+    pub shift: f32,
+    pub progress: f32,
+    area: Rect,
+    hit: usize,
+}
 pub(super) struct Frame {
+    pub inventory: Option<(usize, usize, usize)>,
     pub size: Vec2,
     pub palette: Palette,
     pub paint: Vec<(Rect, Paint)>,
@@ -79,6 +131,7 @@ pub(super) struct Frame {
 impl Frame {
     pub fn new(size: Vec2, light: bool) -> Self {
         Self {
+            inventory: None,
             size,
             palette: Palette::new(light),
             paint: vec![],
@@ -96,12 +149,21 @@ impl Frame {
     pub fn panel(&mut self, r: Rect, s: Shape) {
         self.panels.push(r);
         let mut color = self.palette.panel;
+        if self.modal {
+            color.a = 0.95;
+        }
         if s == Shape::Booth && self.palette.text == WHITE {
             color = Color { a: 0.91, ..INK };
         }
         self.shape(r, s, color);
     }
     pub fn dialog(&mut self, w: f32, h: f32) -> Rect {
+        self.begin_modal();
+        let r = layout::center(self.size, w, h);
+        self.panel(r, Shape::Panel);
+        r
+    }
+    pub fn begin_modal(&mut self) {
         self.overlay = self.paint.len();
         self.modal = true;
         self.hits.clear();
@@ -111,12 +173,12 @@ impl Frame {
             Rect::new(0., 0., self.size.x, self.size.y),
             Paint::Solid(DIM),
         ));
-        let r = layout::center(self.size, w, h);
-        self.panel(r, Shape::Panel);
-        r
     }
     pub fn label(&mut self, r: Rect, t: impl Into<String>, size: u16, c: Color) {
-        self.paint.push((r, Paint::Text(t.into(), size, c)));
+        self.paint.push((r, Paint::Text(t.into(), size, c, false)));
+    }
+    pub fn left(&mut self, r: Rect, t: impl Into<String>, size: u16, c: Color) {
+        self.paint.push((r, Paint::Text(t.into(), size, c, true)));
     }
     pub fn title(&mut self, r: Rect, t: impl Into<String>) {
         self.label(r, t, TITLE, self.palette.text);
@@ -125,7 +187,10 @@ impl Frame {
         self.art(r, key, WHITE, 0.);
     }
     pub fn art(&mut self, r: Rect, key: impl Into<String>, c: Color, rot: f32) {
-        self.paint.push((r, Paint::Image(key.into(), c, rot)));
+        self.paint.push((r, Paint::Image(key.into(), c, rot, 0.)));
+    }
+    pub fn thumbnail(&mut self, r: Rect, key: String, radius: f32) {
+        self.paint.push((r, Paint::Image(key, WHITE, 0., radius)));
     }
     pub fn hit(&mut self, r: Rect, msg: Msg) {
         self.hits.push(Hit {
@@ -147,7 +212,7 @@ impl Frame {
         let (fill, ink) = match tone {
             Tone::Plain => (self.palette.control, self.palette.text),
             Tone::Disabled => (self.palette.control, self.palette.muted),
-            Tone::Selected => (SELECTION, WHITE),
+            Tone::Selected => (SELECTION, INK),
             Tone::Primary => (MINT, WHITE),
             Tone::Accent => (FLAME, WHITE),
         };
@@ -192,34 +257,46 @@ impl Frame {
         id: List,
         area: Rect,
         count: usize,
-        visible: usize,
-        step: usize,
+        pitch: f32,
+        lanes: usize,
         offsets: &Offsets,
-    ) -> usize {
-        let max = count.saturating_sub(visible).div_ceil(step) * step;
-        let start = offsets.get(id).min(max);
-        if max > 0 {
-            self.scroll.push(Scroll {
-                id,
-                area,
-                max,
-                step,
-                page: visible.div_ceil(step).max(1),
-            });
-            let track = Rect::new(area.right() - 5., area.y, 5., area.h);
-            self.shape(track, Shape::Button, DIM);
-            let h = (area.h * visible as f32 / count as f32).max(24.);
-            self.shape(
-                Rect {
-                    y: area.y + (area.h - h) * start as f32 / max as f32,
-                    h,
-                    ..track
-                },
-                Shape::Button,
-                self.palette.text,
-            );
+    ) -> Window {
+        let mut scroll = Scroll { id, area, max: 0. };
+        let span = scroll.page();
+        let max = (count.div_ceil(lanes) as f32 * pitch - span).max(0.);
+        let pos = offsets.get(id).min(max);
+        scroll.max = max;
+        if max > 0. {
+            self.scroll.push(scroll);
         }
-        start
+        self.paint.push((
+            area,
+            Paint::Clip(scroll.horizontal(), pos.min(22.), (max - pos).min(22.)),
+        ));
+        Window {
+            first: (pos / pitch).floor() as usize * lanes,
+            count: ((span / pitch).ceil() as usize + 1) * lanes,
+            shift: pos % pitch,
+            progress: if max > 0. { pos / max } else { 0. },
+            area,
+            hit: self.hits.len(),
+        }
+    }
+    pub fn end_list(&mut self, w: Window) {
+        self.paint.push((w.area, Paint::EndClip));
+        let mut i = 0;
+        self.hits.retain_mut(|h| {
+            i += 1;
+            if i <= w.hit {
+                return true;
+            }
+            if let Some(r) = h.rect.intersect(w.area) {
+                h.rect = r;
+                r.w > 1. && r.h > 1.
+            } else {
+                false
+            }
+        });
     }
 }
 pub(super) fn selected(on: bool) -> Tone {
@@ -230,4 +307,45 @@ pub(super) fn enabled(on: bool) -> Tone {
 }
 pub(super) fn row(r: Rect, y: f32) -> Rect {
     Rect::new(r.x + PAD, r.y + y, r.w - 2. * PAD, ROW)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn horizontal_drag_interrupts_wheel_and_clips_partial_cards() {
+        let mut offsets = Offsets::default();
+        let area = Rect::new(100., 100., 200., 400.);
+        let scroll = Scroll {
+            id: List::Animals,
+            area,
+            max: 300.,
+        };
+        offsets.shift(scroll, 200., false);
+        offsets.tick(0.016);
+        let pos = offsets.get(List::Animals);
+        assert!(pos > 0. && pos < 100.);
+        offsets.shift(scroll, 125.5 - pos, true);
+        offsets.tick(1.);
+        let mut f = Frame::new(MIN, false);
+        let w = f.list(List::Animals, area, 20, 100., 4, &offsets);
+        assert_eq!(w.first, 4);
+        let x = area.x - w.shift;
+        f.hit(Rect::new(x, 100., 100., 100.), Msg::Item(4));
+        f.hit(Rect::new(x + 300., 100., 100., 100.), Msg::Item(16));
+        f.end_list(w);
+        assert_eq!(f.hits.len(), 1);
+        assert_eq!(f.hits[0].rect, Rect::new(100., 100., 74.5, 100.));
+    }
+    #[test]
+    fn moving_wheel_keeps_empty_center_and_gaps_inactive() {
+        let mut f = Frame::new(MIN, false);
+        f.wedge(Rect::default(), Vec2::ZERO, 0);
+        let h = &mut f.hits[0];
+        let center = vec2(500., 300.);
+        h.translate(center);
+        assert!(h.contains(center - Vec2::Y * 155.));
+        assert!(!h.contains(center));
+        assert!(!h.contains(center + vec2(60., -145.)));
+    }
 }

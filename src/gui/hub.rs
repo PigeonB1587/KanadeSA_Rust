@@ -55,7 +55,7 @@ impl Hub {
             Rect::new(0., 0., s.x, s.y),
             Paint::Solid(Color { a: 0.25, ..INK }),
         ));
-        f.label(Rect::new(36., 30., 214., 52.), "KanadeSA", HERO, WHITE);
+        f.left(Rect::new(54., 30., 214., 52.), "KanadeSA", HERO, WHITE);
         let settings = Rect::new(s.x - 176., 34., 120., 44.);
         f.button(
             settings,
@@ -69,18 +69,30 @@ impl Hub {
             f.palette.text,
             0.,
         );
-        let r = Rect::new(54., 110., 354., s.y - 218.);
+        let r = Rect::new(54., 110., (s.x * 0.49).min(750.), s.y - 218.);
         f.panel(r, Shape::Panel);
-        f.title(row(r, 14.), "我的项目");
-        f.button(
-            row(r, 58.),
+        f.left(
+            Rect::new(r.x + 24., r.y + 16., 184., 40.),
+            "我的项目",
+            26,
+            f.palette.text,
+        );
+        let search = Rect::new(r.right() - 254., r.y + 16., 234., 40.);
+        f.shape(search, Shape::Button, f.palette.control);
+        f.hit(search, Msg::Prompt(Prompt::Find));
+        f.left(
+            Rect::new(search.x + 18., search.y, search.w - 28., search.h),
             if self.query.is_empty() {
                 "搜索项目"
             } else {
                 &self.query
             },
-            Msg::Prompt(Prompt::Find),
-            Tone::Plain,
+            BODY,
+            if self.query.is_empty() {
+                f.palette.muted
+            } else {
+                f.palette.text
+            },
         );
         match &self.library {
             Library::Ready(items) => self.list(f, r, items, offsets),
@@ -115,8 +127,7 @@ impl Hub {
         }
     }
     fn list(&self, f: &mut Frame, r: Rect, items: &[Project], offsets: &Offsets) {
-        let area = Rect::new(r.x + PAD, r.y + 106., r.w - 2. * PAD, r.h - 124.);
-        let rows = (area.h / 60.) as usize;
+        let area = Rect::new(r.x + 16., r.y + 98., r.w - 32., r.h - 112.);
         let found: Vec<_> = items
             .iter()
             .enumerate()
@@ -125,35 +136,78 @@ impl Hub {
         if found.is_empty() {
             f.title(row(r, 154.), "没有匹配的项目");
         }
-        let start = f.list(List::Projects, area, found.len(), rows, 1, offsets);
-        for (j, (i, p)) in found.into_iter().skip(start).take(rows).enumerate() {
-            let b = Rect::new(area.x, area.y + j as f32 * 60., area.w - PAD, 52.);
+        let meta = area.right() - 145.;
+        f.left(
+            Rect::new(area.x + 10., r.y + 62., 260., 32.),
+            format!("最近编辑  ·  {} 个项目", found.len()),
+            SMALL,
+            f.palette.muted,
+        );
+        f.left(
+            Rect::new(meta, r.y + 62., 88., 32.),
+            "画布",
+            SMALL,
+            f.palette.muted,
+        );
+        f.left(
+            Rect::new(meta + 76., r.y + 62., 64., 32.),
+            "角色",
+            SMALL,
+            f.palette.muted,
+        );
+        const PITCH: f32 = 92.;
+        let window = f.list(List::Projects, area, found.len(), PITCH, 1, offsets);
+        for (j, (i, p)) in found
+            .into_iter()
+            .skip(window.first)
+            .take(window.count)
+            .enumerate()
+        {
+            let b = Rect::new(
+                area.x,
+                area.y + j as f32 * PITCH - window.shift,
+                area.w,
+                PITCH - GAP,
+            );
             f.shape(
                 b,
-                Shape::Button,
+                Shape::Card,
                 if self.index == i {
                     SELECTION
                 } else {
                     f.palette.control
                 },
             );
-            f.image(Rect::new(b.x + GAP, b.y + 6., 68., 40.), thumb(p));
-            f.label(
-                Rect {
-                    x: b.x + 80.,
-                    w: b.w - 86.,
-                    ..b
-                },
+            f.thumbnail(Rect::new(b.x + 12., b.y + 11., 110., 62.), thumb(p), 10.);
+            let x = b.x + 140.;
+            let ink = if self.index == i { INK } else { f.palette.text };
+            let muted = if self.index == i {
+                Palette::new(true).muted
+            } else {
+                f.palette.muted
+            };
+            f.left(
+                Rect::new(x, b.y + 12., meta - x - 10., 32.),
                 &p.name,
+                TITLE,
+                ink,
+            );
+            f.left(
+                Rect::new(x, b.y + 45., meta - x - 10., 24.),
+                edited(p),
+                SMALL,
+                muted,
+            );
+            f.left(Rect::new(meta, b.y, 70., b.h), &p.canvas_ratio, BODY, ink);
+            f.left(
+                Rect::new(meta + 76., b.y, 66., b.h),
+                format!("{} 位", p.character_count),
                 BODY,
-                if self.index == i {
-                    WHITE
-                } else {
-                    f.palette.text
-                },
+                ink,
             );
             f.hit(b, Msg::Select(i));
         }
+        f.end_list(window);
     }
     fn overview(&self, f: &mut Frame) {
         let x = f.size.x - 490.;
@@ -161,15 +215,22 @@ impl Hub {
         let Some(p) = self.current() else { return };
         let r = Rect::new(x, y, 434., 390.);
         f.panel(r, Shape::Panel);
-        f.title(row(r, 16.), &p.name);
-        f.image(Rect::new(x + 25., y + 60., 384., 216.), thumb(p));
-        let date = p.updated_at.get(..10).unwrap_or_default();
-        f.label(
-            row(r, 282.),
-            format!(
-                "{}   ·   {} 位角色   ·   {}",
-                p.canvas_ratio, p.character_count, date
-            ),
+        f.left(
+            Rect::new(x + 25., y + 14., 384., 36.),
+            &p.name,
+            TITLE,
+            f.palette.text,
+        );
+        f.thumbnail(Rect::new(x + 25., y + 60., 384., 216.), thumb(p), 18.);
+        f.left(
+            Rect::new(x + 25., y + 282., 236., 34.),
+            edited(p),
+            SMALL,
+            f.palette.muted,
+        );
+        f.left(
+            Rect::new(x + 276., y + 282., 145., 34.),
+            format!("{}   ·   {} 位角色", p.canvas_ratio, p.character_count),
             SMALL,
             f.palette.text,
         );
@@ -180,6 +241,16 @@ impl Hub {
             Tone::Primary,
         );
     }
+}
+fn edited(p: &Project) -> String {
+    chrono::DateTime::parse_from_rfc3339(&p.updated_at)
+        .map(|time| {
+            format!(
+                "最后编辑  {}",
+                time.with_timezone(&chrono::Local).format("%Y-%m-%d  %H:%M")
+            )
+        })
+        .unwrap_or_else(|_| "最后编辑时间未知".into())
 }
 fn thumb(p: &Project) -> String {
     p.directory()

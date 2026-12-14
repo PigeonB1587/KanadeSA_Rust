@@ -41,7 +41,7 @@ impl App {
             Msg::Save | Msg::SaveLeave => self.save(b, msg == Msg::SaveLeave, None)?,
             Msg::Discard => self.leave()?,
             Msg::Cycle(n) if self.modal == Modal::Emote => {
-                let offset = self.offsets.get(List::Gear);
+                let offset = self.offsets.get(List::Gear) as usize;
                 let len = b
                     .selected()
                     .map_or(0, |c| c.wardrobe().equipment_catalog.emotes.len());
@@ -57,9 +57,16 @@ impl App {
                 self.screen =
                     Screen::Wardrobe(Box::new(Style::new(b.selected().ok_or("请选择人物")?)?));
                 self.offsets.set(List::Items, 0);
+                self.offsets.set(List::Animals, 0);
                 self.offsets.set(List::Categories, 0);
             }
-            Msg::Category(_) | Msg::Item(_) | Msg::Pose(_) | Msg::Clear | Msg::Cycle(_) => {
+            Msg::Room(_)
+            | Msg::Group(_)
+            | Msg::Category(_)
+            | Msg::Item(_)
+            | Msg::Pose(_)
+            | Msg::Clear
+            | Msg::Cycle(_) => {
                 if let Screen::Wardrobe(s) = &mut self.screen {
                     s.edit(b, msg, &mut self.offsets)?;
                 }

@@ -79,7 +79,10 @@ impl Cache {
             };
             self.entries.insert(key, (self.generation, entry));
         }
-        let background = wardrobe.then_some("assets/ui/studio/UndergroundBGCustomize.png");
+        let background = wardrobe.then_some([
+            "assets/ui/studio/UndergroundBGCustomize.png",
+            "assets/ui/studio/UndergroundBGLab.png",
+        ]);
         let keys = f.paint.iter().filter_map(|(_, p)| {
             if let Paint::Image(key, ..) = p {
                 Some(key.as_str())
@@ -88,7 +91,7 @@ impl Cache {
             }
         });
         let marker = f.move_marker.is_some().then_some(MOVE_ICON);
-        for key in background.into_iter().chain(marker).chain(keys) {
+        for key in background.into_iter().flatten().chain(marker).chain(keys) {
             if let Some((n, _)) = self.entries.get_mut(key) {
                 *n = self.generation;
                 continue;

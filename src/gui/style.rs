@@ -8,6 +8,9 @@ use std::{collections::BTreeSet, sync::mpsc, thread};
 mod catalog;
 mod rarity;
 mod view;
+pub(super) fn emote_color(id: &str) -> Color {
+    rarity::lookup(id).color()
+}
 pub(crate) fn warm() {
     rarity::warm();
 }
@@ -79,7 +82,9 @@ pub(super) struct Style {
     source: String,
     mannequin: Character,
     textures: Option<PreviewTextures>,
+    lab_phase: f32,
     tab: usize,
+    last_outfit_tab: usize,
     pub search: String,
     items: Vec<usize>,
     total: usize,
@@ -94,14 +99,23 @@ impl Style {
             source: source.id.clone(),
             mannequin,
             textures,
+            lab_phase: 1.,
             tab: 0,
+            last_outfit_tab: 1,
             search: String::new(),
             items,
             total,
             current,
         })
     }
+    pub fn lab(&self) -> f32 {
+        let t = self.lab_phase;
+        t * t * (3. - 2. * t)
+    }
     pub fn tick(&mut self, dt: f32) -> Result<(), String> {
+        let target = if self.tab == 0 { 1. } else { 0. };
+        let step = dt / 0.32;
+        self.lab_phase += (target - self.lab_phase).clamp(-step, step);
         if let Some(t) = &mut self.textures {
             if t.upload_next()? {
                 self.textures = None;
@@ -127,7 +141,13 @@ impl Style {
         if i >= 6 + self.mannequin.wardrobe().equipment_catalog.categories.len() {
             return Ok(());
         }
+        if self.group(i) != self.group(self.tab) {
+            offsets.set(List::Categories, 0);
+        }
         self.tab = i;
+        if i != 0 {
+            self.last_outfit_tab = i;
+        }
         if i >= 6 {
             self.mannequin.preview_category(i - 6);
             self.textures = PreviewTextures::start(&mut self.mannequin)?;
@@ -136,15 +156,25 @@ impl Style {
         }
         self.find(String::new());
         offsets.set(List::Items, 0);
+        offsets.set(List::Animals, 0);
         Ok(())
     }
     pub fn edit(&mut self, b: &mut Booth, msg: Msg, offsets: &mut Offsets) -> Result<(), String> {
         if self.textures.is_some() {
             return Ok(());
         }
+        if let Msg::Group(i) = msg
+            && self.group(i) == self.group(self.tab)
+        {
+            return Ok(());
+        }
         let c = &mut self.mannequin;
         match msg {
-            Msg::Category(i) => return self.category(i, offsets),
+            Msg::Room(lab) if lab == (self.tab == 0) => return Ok(()),
+            Msg::Room(lab) => {
+                return self.category(if lab { 0 } else { self.last_outfit_tab }, offsets);
+            }
+            Msg::Group(i) | Msg::Category(i) => return self.category(i, offsets),
             Msg::Item(i) if self.items.contains(&i) => {
                 if self.tab >= 6 {
                     c.choose_equipment(self.tab - 6, i)?;

@@ -213,12 +213,17 @@ fn backgrounds(f: &mut Frame, b: &Booth, r: Rect, o: &Offsets) {
     f.panel(r, Shape::Booth);
     f.title(row(r, GAP), "背景");
     let area = Rect::new(r.x + PAD, r.y + 44., r.w - 2. * PAD, r.h - 52.);
-    let n = (area.h / 116.) as usize;
-    let start = f.list(List::Backgrounds, area, b.backgrounds.len(), n, 1, o);
-    for (i, bg) in b.backgrounds.iter().enumerate().skip(start).take(n) {
+    let window = f.list(List::Backgrounds, area, b.backgrounds.len(), 116., 1, o);
+    for (i, bg) in b
+        .backgrounds
+        .iter()
+        .enumerate()
+        .skip(window.first)
+        .take(window.count)
+    {
         let cell = Rect::new(
             area.x + 4.,
-            area.y + (i - start) as f32 * 116.,
+            area.y + (i - window.first) as f32 * 116. - window.shift,
             228. * UNIT,
             132. * UNIT,
         );
@@ -226,7 +231,7 @@ fn backgrounds(f: &mut Frame, b: &Booth, r: Rect, o: &Offsets) {
             f.art(
                 cell,
                 "assets/ui/studio/BoothSceneButtonHighlight.png",
-                SUN,
+                WHITE,
                 0.,
             );
         }
@@ -259,6 +264,7 @@ fn backgrounds(f: &mut Frame, b: &Booth, r: Rect, o: &Offsets) {
             Msg::Scene(i),
         );
     }
+    f.end_list(window);
 }
 
 #[cfg(test)]

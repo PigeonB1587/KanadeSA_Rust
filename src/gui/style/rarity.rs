@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, sync::OnceLock};
 
 const STANDARD: &str = "icons/ui/Non_Premium_Icons_All_round.png";
-static ITEMS: OnceLock<HashMap<String, Rarity>> = OnceLock::new();
+static ITEMS: OnceLock<HashMap<String, (Rarity, String)>> = OnceLock::new();
 static COLORS: OnceLock<[Color; PREMIUM.len()]> = OnceLock::new();
 pub(super) fn warm() {
     ITEMS.get_or_init(|| match crate::assets::read_config("catalog") {
@@ -30,7 +30,27 @@ pub(super) struct Rarity {
     premium: bool,
 }
 
+pub(super) fn subtitle(id: &str) -> &'static str {
+    ITEMS
+        .get()
+        .and_then(|items| items.get(id))
+        .map_or("", |v| v.1.as_str())
+}
 impl Rarity {
+    pub(super) fn color(self) -> Color {
+        match self.tier {
+            Some(5) => Color::from_rgba(238, 126, 53, 255),
+            Some(0) | None => Color::from_rgba(98, 109, 120, 255),
+            _ => {
+                Self {
+                    premium: false,
+                    ..self
+                }
+                .background()
+                .1
+            }
+        }
+    }
     pub(super) fn background(self) -> (&'static str, Color) {
         let Some(tier @ 1..=4) = self.tier else {
             return (STANDARD, DARK_GRAY);
@@ -79,6 +99,7 @@ struct Catalog {
 #[serde(rename_all = "PascalCase")]
 struct Entry {
     item_id: String,
+    description: Option<String>,
     custom_data: Option<String>,
     #[serde(default)]
     tags: Vec<String>,
@@ -90,7 +111,7 @@ struct CustomData {
     rarity: Option<String>,
 }
 
-fn index(response: Response) -> HashMap<String, Rarity> {
+fn index(response: Response) -> HashMap<String, (Rarity, String)> {
     response
         .data
         .catalog
@@ -103,7 +124,13 @@ fn index(response: Response) -> HashMap<String, Rarity> {
                 .and_then(|data| data.rarity?.parse::<u8>().ok())
                 .filter(|&tier| tier <= 5);
             let premium = entry.tags.iter().any(|tag| tag == "vip");
-            (entry.item_id, Rarity { tier, premium })
+            (
+                entry.item_id,
+                (
+                    Rarity { tier, premium },
+                    entry.description.unwrap_or_default(),
+                ),
+            )
         })
         .collect()
 }
@@ -112,7 +139,7 @@ pub(super) fn lookup(id: &str) -> Rarity {
     ITEMS
         .get()
         .and_then(|items| items.get(id))
-        .copied()
+        .map(|v| v.0)
         .unwrap_or_default()
 }
 
@@ -125,7 +152,7 @@ mod tests {
         let entries = index(
             serde_json::from_str(
                 r#"{"data":{"Catalog":[
-            {"ItemId":"rare","CustomData":"{\"Rarity\":\"2\"}","Tags":["vip"]},
+            {"ItemId":"rare","Description":"限定 | TeTo","CustomData":"{\"Rarity\":\"2\"}","Tags":["vip"]},
             {"ItemId":"non-premium","CustomData":"{\"Rarity\":\"2\"}","Tags":["not-vip"]},
             {"ItemId":"invalid","CustomData":"not json"},
             {"ItemId":"unknown","CustomData":"{\"Rarity\":\"9\"}"}
@@ -133,14 +160,16 @@ mod tests {
             )
             .unwrap(),
         );
-        assert!(entries["rare"] > entries["non-premium"]);
+        assert!(entries["rare"].0 > entries["non-premium"].0);
+        assert_eq!(entries["rare"].1, "限定 | TeTo");
+        assert!(entries["non-premium"].1.is_empty());
         assert_eq!(
-            entries["rare"].background(),
+            entries["rare"].0.background(),
             ("icons/ui/Premium_Icons_Rare_round.png", WHITE)
         );
-        assert_eq!(entries["non-premium"].background().0, STANDARD);
-        assert!(entries["invalid"] == Rarity::default());
-        assert!(entries["unknown"] == Rarity::default());
+        assert_eq!(entries["non-premium"].0.background().0, STANDARD);
+        assert!(entries["invalid"].0 == Rarity::default());
+        assert!(entries["unknown"].0 == Rarity::default());
     }
 
     #[test]

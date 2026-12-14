@@ -14,7 +14,7 @@ pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &O
     f.panel(r, Shape::Booth);
     f.title(row(r, GAP), "人物");
     f.button(row(r, 46.), "＋  添加人物", Msg::Add, Tone::Plain);
-    let start = f.list(
+    let window = f.list(
         List::Actors,
         Rect {
             y: r.y + 86.,
@@ -22,7 +22,7 @@ pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &O
             ..r
         },
         n,
-        rows,
+        42.,
         1,
         o,
     );
@@ -31,16 +31,17 @@ pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &O
         .iter()
         .take(n)
         .enumerate()
-        .skip(start)
-        .take(rows)
+        .skip(window.first)
+        .take(window.count)
     {
         f.button(
-            row(r, 88. + (i - start) as f32 * 42.),
+            row(r, 88. + (i - window.first) as f32 * 42. - window.shift),
             c.name(),
             Msg::Actor(i),
             selected(b.selected == Some(i)),
         );
     }
+    f.end_list(window);
     let Some(c) = b.selected() else {
         f.label(row(r, 88.), "画面中还没有人物", SMALL, f.palette.muted);
         return;

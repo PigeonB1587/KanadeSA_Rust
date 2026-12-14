@@ -117,7 +117,7 @@ pub(crate) async fn verify(
     let fonts = fonts(font, bold)?;
     let mut ui = Loading::new(false)?;
     let mut app = App::new(b, Preferences::default());
-    app.hub.load(vec![], None);
+    app.hub.load(crate::project::list()?, None);
     for (width, height) in [(1280, 720), (1366, 768), (1500, 720)] {
         request_new_screen_size(width as f32, height as f32);
         for _ in 0..4 {
@@ -131,14 +131,17 @@ pub(crate) async fn verify(
         );
         for (name, modal) in [
             ("hub", Modal::Closed),
+            ("hub-scroll", Modal::Closed),
             ("booth", Modal::Closed),
             ("backgrounds", Modal::Closed),
             ("portrait", Modal::Closed),
             ("settings", Modal::Settings(Page::General)),
+            ("settings-display", Modal::Settings(Page::Display)),
             ("picker-weapons", Modal::Equipment),
             ("picker-emotes", Modal::Emote),
             ("preview-umbrella", Modal::Closed),
             ("preview-gem", Modal::Closed),
+            ("preview-hats", Modal::Closed),
             ("preview-summary", Modal::Outfit),
         ] {
             app.modal = modal;
@@ -150,21 +153,58 @@ pub(crate) async fn verify(
             };
             app.studio.ratio = if name == "portrait" { 7 } else { 0 };
             app.studio.format = Format::Gif;
-            if name == "hub" {
+            if name.starts_with("hub") {
                 app.screen = Screen::Hub;
+                let scroll = name == "hub-scroll";
+                app.offsets
+                    .set(List::Projects, if scroll { 132 } else { 0 });
+                if let Library::Ready(items) = &app.hub.library {
+                    app.hub.index = if scroll { 3.min(items.len() - 1) } else { 0 };
+                }
             }
             if name.starts_with("preview") {
                 b.selected = Some(if name.ends_with("gem") { 2 } else { 1 });
                 b.draw_preview()?;
                 app.update(b, Msg::Dress, 0.)?;
             }
-            for _ in 0..18 {
+            for step in 0..if name == "preview-hats" { 56 } else { 36 } {
                 next_frame().await;
                 if let Screen::Wardrobe(s) = &mut app.screen {
-                    s.tick(0.)?;
+                    s.tick(0.04)?;
+                    if step == 8 && name == "preview-hats" {
+                        s.edit(b, Msg::Category(4), &mut app.offsets)?;
+                        app.offsets.set(List::Items, 43);
+                    }
+                    if name == "preview-hats" && matches!(step, 36 | 46) {
+                        s.edit(b, Msg::Room(step == 36), &mut app.offsets)?;
+                        if step == 46 {
+                            app.offsets.set(List::Items, 43);
+                        }
+                    }
                 }
-                let f = app.frame(b, layout::size(), None);
+                let mut f = app.frame(b, layout::size(), None);
+                app.motion
+                    .navigate(&mut f, &app.studio, app.modal, &app.screen, 0.04);
+                app.motion.update(&mut f, 0.04);
+                if name == "preview-hats" && step == 34 {
+                    let pos = f
+                        .hits
+                        .iter()
+                        .find(|h| matches!(h.msg, Msg::Item(_)) && h.rect.h > 70.)
+                        .ok_or("Missing hat tile")?
+                        .rect
+                        .center();
+                    feedback::pointer(&mut f, &app.screen, pos);
+                }
                 app.render(b, &mut ui, &f, fonts.each_ref())?;
+                if name == "preview-hats" && matches!(step, 12 | 34 | 40) {
+                    let shot = match step {
+                        12 => "slide",
+                        40 => "reverse",
+                        _ => "hover",
+                    };
+                    crate::verification::screen(directory, &format!("{shot}-{width}x{height}"))?;
+                }
             }
             crate::verification::screen(directory, &format!("{name}-{width}x{height}"))?;
         }

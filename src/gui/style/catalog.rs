@@ -1,6 +1,6 @@
 //! Localized inventory search and category indexing.
 use super::rarity::{self, Rarity};
-use std::cmp::Reverse;
+
 use unicode_normalization::UnicodeNormalization;
 
 fn normalize(text: &str, japanese: bool) -> String {
@@ -64,7 +64,7 @@ pub(super) fn filter(
             matches_query(&normalize(name, japanese), &normalize(id, japanese), &query)
         })
         .collect();
-    if tab < 6 {
+    {
         sort_by_rarity(&mut filtered, tab, |index| {
             rarity::lookup(entry(wardrobe, tab, index).1)
         });
@@ -86,7 +86,7 @@ pub(super) fn is_empty_cosmetic(tab: usize, index: usize) -> bool {
 }
 
 fn sort_by_rarity(indices: &mut [usize], tab: usize, rarity: impl Fn(usize) -> Rarity) {
-    indices.sort_by_cached_key(|&index| (!is_empty_cosmetic(tab, index), Reverse(rarity(index))));
+    indices.sort_by_cached_key(|&index| (!is_empty_cosmetic(tab, index), rarity(index)));
 }
 
 #[cfg(test)]
@@ -108,7 +108,7 @@ mod tests {
         ];
         let mut indices = [1, 2, 3, 4, 5, 6, 7, 0];
         sort_by_rarity(&mut indices, 1, |index| rarity::lookup(ids[index]));
-        assert_eq!(indices, [0, 7, 4, 2, 5, 1, 3, 6]);
+        assert_eq!(indices, [0, 6, 3, 1, 2, 5, 4, 7]);
     }
 
     #[test]
@@ -122,7 +122,7 @@ mod tests {
         ];
         let mut indices = [0, 1, 2, 3];
         sort_by_rarity(&mut indices, 0, |index| rarity::lookup(ids[index]));
-        assert_eq!(indices, [3, 2, 1, 0]);
+        assert_eq!(indices, [0, 1, 2, 3]);
     }
 
     #[test]

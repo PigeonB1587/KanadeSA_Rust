@@ -68,7 +68,17 @@ pub(super) fn view(
     languages: &[String],
     initial_vsync: bool,
 ) {
-    let r = f.dialog(826., 472.);
+    f.begin_modal();
+    let r = super::layout::center(f.size, 826., 472.);
+    f.panel(Rect { w: 208., ..r }, Shape::Panel);
+    f.panel(
+        Rect {
+            x: r.x + 220.,
+            w: r.w - 220.,
+            ..r
+        },
+        Shape::Panel,
+    );
     f.title(Rect::new(r.x + EDGE, r.y + 22., 90., ROW), "设置");
     for (i, (tab, name)) in [
         (Page::General, "通用"),
@@ -80,7 +90,7 @@ pub(super) fn view(
     .enumerate()
     {
         f.button(
-            Rect::new(r.x + 30., r.y + 92. + i as f32 * 58., 170., 46.),
+            Rect::new(r.x + 19., r.y + 92. + i as f32 * 58., 170., 46.),
             name,
             Msg::Dialog(Modal::Settings(tab)),
             if tab == page {
@@ -90,7 +100,7 @@ pub(super) fn view(
             },
         );
     }
-    let body = Rect::new(r.x + 224., r.y + 76., 566., 305.);
+    let body = Rect::new(r.x + 242., r.y + 76., 566., 305.);
     let keys: &[Setting] = match page {
         Page::General => {
             language_grid(f, body, p, languages);
@@ -101,6 +111,43 @@ pub(super) fn view(
         Page::Output => &OUTPUT,
     };
     for (i, &key) in keys.iter().enumerate() {
+        let toggle = match key {
+            Setting::Day => Some(p.light),
+            Setting::Vsync => Some(p.vsync),
+            Setting::Shadows => Some(p.show_shadows),
+            Setting::Pets => Some(p.show_pets),
+            Setting::Gems => Some(p.show_gems),
+            _ => None,
+        };
+        if let Some(on) = toggle {
+            let r = row(body, 16. + i as f32 * 62.);
+            let text = caption(p, key);
+            f.title(
+                Rect { w: 205., ..r },
+                text.split_whitespace().next().unwrap_or_default(),
+            );
+            for j in 0..2 {
+                let active = on == (j == 1);
+                let b = Rect {
+                    x: r.x + 230. + j as f32 * 146.,
+                    w: 138.,
+                    h: 40.,
+                    ..r
+                };
+                let name = if key == Setting::Day {
+                    if j == 1 { "日间" } else { "夜间" }
+                } else {
+                    switch(j == 1)
+                };
+                if active {
+                    f.shape(b, Shape::Button, SELECTION);
+                    f.label(b, name, BODY, INK);
+                } else {
+                    f.button(b, name, Msg::Set(key), Tone::Plain);
+                }
+            }
+            continue;
+        }
         f.button(
             Rect {
                 h: 48.,
@@ -119,7 +166,7 @@ pub(super) fn view(
         Page::Output => "尺寸为画面长边，导出时保留画布比例",
     };
     f.label(
-        Rect::new(r.x + 24., r.bottom() - 68., 580., ROW),
+        Rect::new(r.x + 230., r.bottom() - 68., 410., ROW),
         hint,
         BODY,
         f.palette.text,

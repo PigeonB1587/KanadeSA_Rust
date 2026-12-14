@@ -20,7 +20,7 @@ impl App {
         match &mut self.screen {
             Screen::Hub => ui.lobby.draw(),
             Screen::Wardrobe(s) => {
-                ui.renderer.wardrobe();
+                ui.renderer.wardrobe(s.lab());
                 s.render(b)?;
             }
             _ => draw_canvas(

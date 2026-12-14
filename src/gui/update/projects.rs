@@ -128,6 +128,7 @@ impl App {
                 if let Screen::Wardrobe(s) = &mut self.screen {
                     s.find(text);
                     self.offsets.set(List::Items, 0);
+                    self.offsets.set(List::Animals, 0);
                 }
             }
         }

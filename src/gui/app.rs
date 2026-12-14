@@ -9,7 +9,7 @@ use super::{
     jobs::{Done, Job},
     layout,
     message::*,
-    notifications, platform, settings,
+    notifications, settings,
     studio::{Drag, Studio},
     style::Style,
 };
@@ -245,7 +245,7 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
     }
     let mut last_error = None;
     loop {
-        platform::enforce_size();
+        ui.window.enforce();
         let was_blocked = app.input.active() || app.job.busy();
         app.interrupt();
         if let Err(e) = app.tick(&mut booth) {
@@ -259,9 +259,17 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
         if app.exit && !app.autosave.busy() && !app.job.busy() {
             break;
         }
+        app.offsets.tick(get_frame_time());
         let mut f = app.frame(&booth, layout::size(), app.job.status());
+        app.motion.navigate(
+            &mut f,
+            &app.studio,
+            app.modal,
+            &app.screen,
+            get_frame_time(),
+        );
         app.motion.update(&mut f, get_frame_time());
-        feedback::pointer(&mut f);
+        feedback::pointer(&mut f, &app.screen, layout::mouse());
         notifications::append(&mut f);
         match app.render(&mut booth, &mut ui, &f, fonts) {
             Ok(()) => last_error = None,

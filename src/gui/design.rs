@@ -12,20 +12,13 @@ pub(super) const EDGE: f32 = 32.;
 pub(super) const TOP: f32 = 80. * UNIT;
 pub(super) const UNIT: f32 = 2. / 3.;
 pub(super) const PANEL: f32 = 292. * UNIT;
-pub(super) const SELECTION: Color = color_u8!(85, 119, 139, 255);
+pub(super) const SELECTION: Color = color_u8!(255, 239, 199, 255);
 pub(super) const MINT: Color = color_u8!(57, 158, 112, 255);
-pub(super) const FLAME: Color = color_u8!(217, 93, 47, 255);
-pub(super) const SUN: Color = color_u8!(255, 210, 64, 255);
+pub(super) const FLAME: Color = color_u8!(242, 113, 48, 255);
 pub(super) const INK: Color = color_u8!(27, 30, 29, 255);
 pub(super) const DIM: Color = color_u8!(14, 18, 17, 150);
-pub(super) const GLASS: Color = color_u8!(24, 29, 27, 178);
-pub(super) const CONTROL: Color = color_u8!(41, 48, 46, 255);
-pub(super) const WHEEL: [Color; 4] = [
-    color_u8!(134, 50, 198, 255),
-    color_u8!(0, 183, 247, 255),
-    color_u8!(238, 126, 53, 255),
-    SUN,
-];
+pub(super) const GLASS: Color = color_u8!(37, 38, 42, 202);
+pub(super) const CONTROL: Color = color_u8!(19, 21, 24, 207);
 pub(super) const CLOSED: f32 = 0.16;
 pub(super) const STROKE: f32 = 2.;
 
@@ -61,6 +54,8 @@ pub(super) enum Shape {
     Panel,
     Booth,
     Button,
+    Outline,
+    Card,
 }
 impl Shape {
     // Source borders from Sprite/*.asset. RoundedBackground is 400 PPU, booth art 100.
@@ -68,7 +63,9 @@ impl Shape {
         match self {
             Self::Panel => ("lobby/RoundedBackground", 160., 160. / 4. * UNIT),
             Self::Booth => ("studio/BoothMainBG", 16., 16. * UNIT),
-            Self::Button => ("lobby/NewMenuTintableButton", 14., 14. * UNIT),
+            Self::Button => ("lobby/RoundedBackground", 160., 48.),
+            Self::Outline => ("studio/RoundedBorderSmaller", 62., 26.),
+            Self::Card => ("lobby/RoundedBackground", 160., 17.),
         }
     }
 }

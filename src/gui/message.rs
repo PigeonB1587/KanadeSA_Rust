@@ -118,6 +118,8 @@ pub(super) enum Msg {
     Layers,
     Dress,
     Category(usize),
+    Group(usize),
+    Room(bool),
     Item(usize),
     Clear,
     Pose(isize),
