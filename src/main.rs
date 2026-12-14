@@ -15,10 +15,9 @@ mod spine_renderer;
 mod sprite_material;
 mod startup;
 mod verification;
-mod version;
 mod wardrobe;
 
-use gui::{drag_scroll, layout as gui_scale};
+use gui::layout as gui_scale;
 use macroquad::prelude::*;
 
 fn window_conf() -> Conf {
@@ -44,7 +43,13 @@ fn window_conf() -> Conf {
 async fn main() {
     simulate_mouse_with_touch(true);
     let preferences = preferences::Preferences::load();
-    let loading = startup::Loading::new(preferences.light);
+    let loading = match startup::Loading::new(preferences.light) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("GUI startup failed: {e}");
+            return;
+        }
+    };
     loading.frame(startup::Stage::Fonts).await;
     // Keep the guard alive so queued file logs are flushed on normal exit.
     let _log_guard = logging::init();
@@ -53,25 +58,37 @@ async fn main() {
         "Requested VSync: {} (driver/compositor may override)",
         preferences.vsync
     );
-    let (mut booth, [font_regular, font_bold, multilingual, multilingual_bold]) =
+    let (mut booth, [font_regular, font_bold, multilingual, multilingual_bold]) = loop {
         match loading.load().await {
-            Ok(loaded) => loaded,
+            Ok(loaded) => break loaded,
             Err(error) => {
                 if std::env::args().any(|arg| {
                     matches!(
                         arg.as_str(),
-                        "--verify-psd" | "--verify-recorder" | "--verify-booth"
+                        "--verify-psd"
+                            | "--verify-recorder"
+                            | "--verify-booth"
+                            | "--verify-projects"
                     )
                 }) {
                     panic!("{error}");
                 }
                 tracing::error!("Startup failed: {error}");
-                while !is_key_pressed(KeyCode::Escape) {
+                while !is_key_pressed(KeyCode::R) {
+                    if is_key_pressed(KeyCode::Escape) {
+                        return;
+                    }
                     loading.frame(startup::Stage::Failed).await;
                 }
-                return;
             }
-        };
+        }
+    };
+    if std::env::args().any(|arg| arg == "--verify-projects") {
+        gui::app::verify_projects(&mut booth)
+            .await
+            .expect("Project verification failed");
+        return;
+    }
     if let Some(directory) = std::env::args()
         .skip_while(|arg| arg != "--verify-psd")
         .nth(1)
@@ -115,6 +132,7 @@ async fn main() {
         booth,
         [&font_regular, &font_bold, &multilingual, &multilingual_bold],
         loading,
+        preferences,
     )
     .await;
 }

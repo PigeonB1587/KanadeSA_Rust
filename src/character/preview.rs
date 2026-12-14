@@ -83,7 +83,6 @@ impl Character {
             [screen_width, screen_height],
             preview,
             gui_scale,
-            crate::gui_scale::compact(),
         );
         // Frame-rate-independent easing, anchored at the feet so zooming does
         // not make the character slide. Initialize directly on first display.
@@ -101,7 +100,7 @@ impl Character {
             * Mat4::from_translation(-anchor)
             * framing;
         let scale = smoothed_scale;
-        let offset = crate::gui::widgets::paint::offset();
+        let offset = macroquad::prelude::Vec2::ZERO;
         let shifted_framing =
             Mat4::from_translation(Vec3::new(offset.x * gui_scale, -offset.y * gui_scale, 0.0))
                 * framing;

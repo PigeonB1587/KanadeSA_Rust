@@ -147,10 +147,11 @@ pub(crate) unsafe fn visit_pending<'a>(
         .filter_map(|part| part.attachment_renderer_object)
     {
         let texture = unsafe { &mut *object.cast::<SpineTexture>().cast_mut() };
-        if texture.texture.is_none() && !texture.failed {
-            if let Some(image) = visit(&texture.path) {
-                texture.upload(image);
-            }
+        if texture.texture.is_none()
+            && !texture.failed
+            && let Some(image) = visit(&texture.path)
+        {
+            texture.upload(image);
         }
     }
 }

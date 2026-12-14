@@ -9,8 +9,7 @@ fn preview_preserves_previous_size_and_foot_anchor_without_upscaling() {
         max_y: 1.0,
     };
     let preview = macroquad::prelude::Rect::new(260.0, 100.0, 560.0, 550.0);
-    let (matrix, scale) =
-        preview_framing(reference, reference, [1280.0, 720.0], preview, 1.0, false);
+    let (matrix, scale) = preview_framing(reference, reference, [1280.0, 720.0], preview, 1.0);
     assert!((scale * 4.0 - 720.0 * 0.42).abs() < 0.001);
     let foot = matrix.transform_point3(Vec3::new(0.0, -3.0, 0.0));
     assert!((foot.x + 640.0 - 540.0).abs() < 0.001);
@@ -19,8 +18,7 @@ fn preview_preserves_previous_size_and_foot_anchor_without_upscaling() {
         max_y: 8.0,
         ..reference
     };
-    let (_, with_accessory) =
-        preview_framing(reference, content, [1280.0, 720.0], preview, 1.0, false);
+    let (_, with_accessory) = preview_framing(reference, content, [1280.0, 720.0], preview, 1.0);
     assert!(with_accessory < scale);
 }
 

@@ -75,10 +75,9 @@ impl AnimationRuntime {
                         .tracks
                         .get(i + 1)
                         .is_some_and(|next| next.token.starts_with("emotes/"))
+                    && let Some(walk) = emote.and_then(|e| e.emote_spine_key_walk.as_deref())
                 {
-                    if let Some(walk) = emote.and_then(|e| e.emote_spine_key_walk.as_deref()) {
-                        return resolve(walk, catalog.weapon(equipment), emote);
-                    }
+                    return resolve(walk, catalog.weapon(equipment), emote);
                 }
                 resolve(&t.token, catalog.weapon(equipment), emote)
             })
@@ -260,15 +259,14 @@ impl AnimationRuntime {
                         Some((first.to_owned(), time))
                     }
                 });
-                if let Some((next, time)) = switch {
-                    if let Ok(mut entry) = controller
+                if let Some((next, time)) = switch
+                    && let Ok(mut entry) = controller
                         .animation_state
                         .set_animation_by_name(i, &next, false)
-                    {
-                        entry.set_mix_duration(0.0);
-                        entry.set_timescale(data.tracks[i].speed);
-                        entry.set_track_time(time);
-                    }
+                {
+                    entry.set_mix_duration(0.0);
+                    entry.set_timescale(data.tracks[i].speed);
+                    entry.set_track_time(time);
                 }
             }
         }

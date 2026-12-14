@@ -25,28 +25,6 @@ struct Part {
 }
 
 impl Booth {
-    pub(crate) fn export_psd(
-        &mut self,
-        width: u32,
-        height: u32,
-        mode: PsdMode,
-    ) -> Result<PathBuf, String> {
-        let parent = self.project_directory()?.join("psd");
-        fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
-        let id = crate::persistence::new_id();
-        let work = parent.join(format!(".export-{id}"));
-        let dest = parent.join(format!("KanadeSA-{id}"));
-        fs::create_dir(&work).map_err(|e| e.to_string())?;
-        let result = self
-            .write_psd_export(&work, width, height, mode)
-            .and_then(|()| fs::rename(&work, &dest).map_err(|e| e.to_string()));
-        if result.is_err() {
-            // This directory is private to the export; leave previous exports intact.
-            let _ = fs::remove_dir_all(&work);
-        }
-        result.map(|()| dest.join("stage.psd"))
-    }
-
     pub(crate) fn write_psd_export(
         &mut self,
         dir: &Path,
@@ -54,6 +32,14 @@ impl Booth {
         h: u32,
         mode: PsdMode,
     ) -> Result<(), String> {
+        self.psd_snapshot(w, h, mode)?.write(dir)
+    }
+    pub(crate) fn psd_snapshot(
+        &mut self,
+        w: u32,
+        h: u32,
+        mode: PsdMode,
+    ) -> Result<PsdSnapshot, String> {
         if w == 0 || h == 0 || w.max(h) > 2560 {
             return Err("Unsupported PSD canvas size".into());
         }
@@ -117,16 +103,15 @@ impl Booth {
                 }
             }
         }
-        let mut file =
-            BufWriter::new(fs::File::create(dir.join("stage.psd")).map_err(|e| e.to_string())?);
-        crate::psd::write(&mut file, w, h, &composite, &layers).map_err(|e| e.to_string())?;
-        file.flush().map_err(|e| e.to_string())?;
-        if matches!(mode, PsdMode::Adventure) {
-            write_atlas(dir, w, h, &layers, parts)?;
-        }
-        Ok(())
+        Ok(PsdSnapshot {
+            w,
+            h,
+            mode,
+            composite,
+            layers,
+            parts,
+        })
     }
-
     fn read_psd_layer(&self, name: String, blend: [u8; 4], w: u32, h: u32) -> Option<Layer> {
         Self::end_render();
         let mut pixels = self.target.texture.get_texture_data().bytes;
@@ -142,6 +127,48 @@ impl Booth {
     }
 }
 
+pub(crate) struct PsdSnapshot {
+    w: u32,
+    h: u32,
+    mode: PsdMode,
+    composite: Vec<u8>,
+    layers: Vec<Layer>,
+    parts: Vec<(usize, String, String, String)>,
+}
+impl PsdSnapshot {
+    pub fn publish(self, parent: &Path) -> Result<PathBuf, String> {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let id = crate::persistence::new_id();
+        let work = parent.join(format!(".export-{id}"));
+        let dest = parent.join(format!("KanadeSA-{id}"));
+        fs::create_dir(&work).map_err(|e| e.to_string())?;
+        let result = self
+            .write(&work)
+            .and_then(|()| fs::rename(&work, &dest).map_err(|e| e.to_string()));
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&work);
+        }
+        result.map(|()| dest.join("stage.psd"))
+    }
+    fn write(self, dir: &Path) -> Result<(), String> {
+        let Self {
+            w,
+            h,
+            mode,
+            composite,
+            layers,
+            parts,
+        } = self;
+        let mut file =
+            BufWriter::new(fs::File::create(dir.join("stage.psd")).map_err(|e| e.to_string())?);
+        crate::psd::write(&mut file, w, h, &composite, &layers).map_err(|e| e.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        if matches!(mode, PsdMode::Adventure) {
+            write_atlas(dir, w, h, &layers, parts)?;
+        }
+        Ok(())
+    }
+}
 fn write_atlas(
     dir: &Path,
     w: u32,

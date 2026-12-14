@@ -89,16 +89,6 @@ impl Recorder {
                     .into(),
             );
         }
-        if !Command::new("ffmpeg")
-            .arg("-version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|_| "ffmpeg not found. Install ffmpeg and put it on PATH".to_string())?
-            .success()
-        {
-            return Err("ffmpeg is unavailable".into());
-        }
         let mut booth = source.recording_copy()?;
         for c in &mut booth.characters {
             let mut data = c.data();
@@ -114,20 +104,34 @@ impl Recorder {
             }
             c.restore(&data, c.placement.clone())?;
         }
-        std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
         let id = crate::persistence::new_id();
         let work = directory.join(format!(".recording-{id}"));
-        std::fs::create_dir(&work).map_err(|e| e.to_string())?;
         let output = directory.join(format!("KanadeSA-{id}.gif"));
         let (sender, receiver) = mpsc::sync_channel(2);
-        let (done, result) = mpsc::channel();
+        let (done, result) = mpsc::sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
-        self.worker = Some(std::thread::spawn(move || {
-            let outcome = encode(&work, &output, options, frames, receiver, &flag);
-            let _ = std::fs::remove_dir_all(&work); // Only this job's private directory.
-            let _ = done.send(outcome.map(|()| output));
-        }));
+        let directory = directory.to_owned();
+        self.worker = Some(
+            std::thread::Builder::new()
+                .name("gif-encoder".into())
+                .spawn(move || {
+                    let outcome = std::fs::create_dir_all(directory)
+                        .and_then(|()| std::fs::create_dir(&work))
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            let result =
+                                run_ffmpeg(Command::new("ffmpeg").arg("-version"), &work, &flag)
+                                    .and_then(|()| {
+                                        encode(&work, &output, options, frames, receiver, &flag)
+                                    });
+                            let _ = std::fs::remove_dir_all(&work);
+                            result
+                        });
+                    let _ = done.send(outcome.map(|()| output));
+                })
+                .map_err(|e| e.to_string())?,
+        );
         self.capture = Some(Capture {
             booth,
             options,

@@ -1,128 +1,284 @@
-//! Frame coordinator for the booth and its Preview overlay.
 use super::{
-    booth::BoothUi, layout, notifications, settings::Settings, style::Style, widgets::paint,
+    audio,
+    design::*,
+    dialogs,
+    frame::*,
+    hub::{Hub, Library},
+    input::NativeInput,
+    interaction::Router,
+    jobs::{Done, Job},
+    layout,
+    message::*,
+    notifications, platform, settings,
+    studio::{Drag, Studio},
+    style::Style,
 };
-use crate::{booth::Booth, preferences::Preferences};
+use crate::{booth::Booth, preferences::Preferences, startup::Loading};
 use macroquad::prelude::*;
+use std::{sync::Arc, time::Instant};
+mod autosave;
+mod feedback;
+mod presentation;
+mod verify;
+pub(crate) use verify::{studio_shot, verify, verify_projects};
 
-pub async fn run(
-    mut booth: Booth,
-    [font_regular, font_bold, multilingual, multilingual_bold]: [&Font; 4],
-    loading: crate::startup::Loading,
-) {
-    let mut booth_ui = BoothUi::default();
-    booth_ui.set_project_font(multilingual.clone());
-    let mut editor_preferences = Preferences::load();
-    booth_ui.apply_preferences(&mut booth, &editor_preferences);
-    if let Some(id) = &editor_preferences.last_project {
-        if let Err(error) = booth.open_project(id) {
-            notifications::error(format!("Cannot restore last project: {error}"));
+pub(super) enum Screen {
+    Hub,
+    Studio,
+    Hidden,
+    Wardrobe(Box<Style>),
+}
+pub(super) struct App {
+    pub screen: Screen,
+    pub modal: Modal,
+    pub prefs: Preferences,
+    pub languages: Arc<Vec<String>>,
+    initial_vsync: bool,
+    pub hub: Hub,
+    pub studio: Studio,
+    pub offsets: Offsets,
+    pub input: NativeInput,
+    pub pending: Option<Prompt>,
+    pub job: Job<Done>,
+    pub staged: Option<Booth>,
+    pub last_click: Option<(usize, Instant)>,
+    pub quitting: bool,
+    pub exit: bool,
+    pub prepare: bool,
+    pub invalidate: bool,
+    autosave: autosave::Autosave,
+    router: Router,
+    motion: feedback::Motion,
+    close_requested: bool,
+}
+impl App {
+    fn new(b: &Booth, prefs: Preferences) -> Self {
+        Self {
+            screen: Screen::Hub,
+            modal: Modal::Closed,
+            initial_vsync: prefs.vsync,
+            autosave: autosave::Autosave::new(prefs.clone()),
+            prefs,
+            languages: b.characters[0].wardrobe().available_languages.clone(),
+            hub: Hub::default(),
+            studio: Studio::default(),
+            offsets: Offsets::default(),
+            input: NativeInput::default(),
+            pending: None,
+            job: Job::default(),
+            staged: None,
+            last_click: None,
+            quitting: false,
+            exit: false,
+            prepare: false,
+            invalidate: false,
+            router: Router::default(),
+            motion: feedback::Motion::default(),
+            close_requested: false,
         }
     }
-    booth_ui.select_project_ratio(&booth);
-    if booth.project.is_none() {
-        booth_ui.open_projects();
-    } else {
-        booth_ui.capture_preferences(&booth, &mut editor_preferences);
-    }
-    // Also migrates the old theme/VSync file and removes scene-only preferences.
-    if let Err(error) = editor_preferences.save() {
-        notifications::error(format!("Cannot save editor settings: {error}"));
-    }
-
-    let mut fps_started = std::time::Instant::now();
-    let mut style = Style::default();
-    loading.prepare_scene(&mut booth).await;
-    let background = loading.background;
-    let mut settings = Settings::default();
-    let mut fps_frames = 0u32;
-
-    loop {
-        paint::update_theme(settings.light());
-        clear_background(Color::from_rgba(24, 24, 32, 255));
-        background.draw();
-
-        booth_ui.tick_recorder();
-        booth.update(get_frame_time());
-        let (canvas_width, canvas_height) = booth_ui.output_size(1280);
-        if let Err(error) = booth.render(canvas_width, canvas_height, false) {
-            notifications::error(error);
+    fn frame(&self, b: &Booth, size: Vec2, status: Option<String>) -> Frame {
+        let mut f = Frame::new(size, self.prefs.light);
+        match &self.screen {
+            Screen::Hub => self.hub.view(&mut f, &self.offsets),
+            Screen::Wardrobe(s) => s.view(&mut f, &self.offsets),
+            Screen::Studio => self.studio.view(&mut f, b, &self.prefs, &self.offsets),
+            Screen::Hidden => {}
         }
-
-        layout::begin();
-        booth_ui.draw_canvas(&booth);
-        let cjk = matches!(
-            booth.language.as_str(),
-            "schinese" | "tchinese" | "japanese" | "koreana"
-        );
-        let regular = if cjk { multilingual } else { font_regular };
-        let bold = if cjk { multilingual_bold } else { font_bold };
-        settings.booth_mode = true;
-        let settings_blocked = !booth_ui.preview && settings.blocks_input();
-        let preview_visible = style.update(&booth, &mut booth_ui, settings_blocked);
-        booth_ui.draw(
-            &mut booth,
-            regular,
-            bold,
-            preview_visible || settings_blocked,
-        );
-        let index = booth.selected.unwrap_or(0);
-        settings.draw(
-            &mut booth.characters[index],
-            multilingual,
-            font_bold,
-            preview_visible || booth_ui.blocks_input(),
-        );
-        if preview_visible {
-            style.draw(&mut booth, &mut booth_ui, regular, bold, settings_blocked);
-        } else if !booth_ui.preview
-            && !settings_blocked
-            && !settings.blocks_input()
-            && !booth_ui.blocks_input()
-            && is_key_pressed(KeyCode::F12)
+        if let Modal::Settings(page) = self.modal {
+            settings::view(
+                &mut f,
+                page,
+                &self.prefs,
+                &self.languages,
+                self.initial_vsync,
+            );
+        } else if self.modal == Modal::Outfit
+            && let Screen::Wardrobe(style) = &self.screen
         {
-            booth_ui.take_photo(&mut booth);
+            style.summary(&mut f);
+        } else {
+            dialogs::view(&mut f, b, self.modal, &self.offsets, self.quitting);
         }
-        let language = booth.characters[index].wardrobe().language.clone();
-        if language != booth.language {
-            booth.set_language(language);
+        if let Some(text) = status {
+            let r = f.dialog(368., 122.);
+            f.title(r, text);
         }
-        set_default_camera();
-        remember_preferences(&mut editor_preferences, &settings, &booth_ui, &booth);
-        // Fixed-color notifications are screen-space chrome, never captured in
-        // photos/GIFs and never dimmed/recolored by Preview or modal transitions.
-        layout::begin();
-        notifications::draw(multilingual);
-        set_default_camera();
-        next_frame().await;
-
-        fps_frames += 1;
-        let elapsed = fps_started.elapsed().as_secs_f64();
-        if elapsed >= 1.0 {
-            tracing::info!(target: "kanade_sa::performance", "FPS {:.1} | frame {:.2} ms",
-                f64::from(fps_frames) / elapsed, elapsed * 1000.0 / f64::from(fps_frames));
-            fps_started = std::time::Instant::now();
-            fps_frames = 0;
+        if self.studio.recorder.busy() {
+            f.hits.retain(|h| h.msg == Msg::Gif);
+            f.scroll.clear();
         }
+        f
+    }
+    fn tick(&mut self, b: &mut Booth) -> Result<(), String> {
+        let dt = get_frame_time().min(0.1);
+        if let Some(result) = self.job.poll() {
+            match result {
+                Ok(done) => self.complete(b, done)?,
+                Err(e) => {
+                    self.staged = None;
+                    if matches!(self.hub.library, Library::Loading) {
+                        self.hub.library = Library::Error;
+                    }
+                    return Err(e.into());
+                }
+            }
+        }
+        let value = self.input.poll();
+        if !self.input.active()
+            && let Some(p) = self.pending.take()
+            && let Some(text) = value
+        {
+            self.submit(b, p, text)?;
+        }
+        if let Some(result) = self.studio.recorder.tick() {
+            self.complete(b, Done::Output(result?))?;
+        }
+        match &mut self.screen {
+            Screen::Studio | Screen::Hidden => b.update(dt),
+            Screen::Wardrobe(s) => {
+                if let Err(e) = s.tick(dt) {
+                    self.screen = Screen::Studio;
+                    return Err(e);
+                }
+            }
+            Screen::Hub => {}
+        }
+        Ok(())
+    }
+    fn interrupt(&mut self) {
+        self.close_requested |= is_quit_requested();
+        if self.close_requested || is_key_pressed(KeyCode::Escape) {
+            self.input.cancel();
+            self.pending = None;
+            if self.job.cancel_read() && matches!(self.hub.library, Library::Loading) {
+                self.hub.library = Library::Cancelled;
+            }
+        }
+    }
+    fn handle(&mut self, b: &mut Booth, f: &Frame) -> Result<(), String> {
+        if self.input.active() || self.job.busy() {
+            return Ok(());
+        }
+        if std::mem::take(&mut self.close_requested) {
+            if matches!(self.screen, Screen::Hub) {
+                self.exit = true;
+            } else {
+                if self.studio.recorder.busy() {
+                    self.studio.recorder.cancel();
+                }
+                self.quitting = true;
+                self.modal = Modal::Leave;
+            }
+            return Ok(());
+        }
+        if self.motion.closing() {
+            return Ok(());
+        }
+        let event = self
+            .shortcut()
+            .map(|m| (m, 0.))
+            .or_else(|| self.router.route(f, &mut self.offsets));
+        if let Some((msg, t)) = event {
+            self.studio.drag = Drag::Idle;
+            if !matches!(msg, Msg::Adjust(_)) {
+                audio::click();
+            }
+            self.update(b, msg, t)?;
+        } else if !f.modal
+            && matches!(self.screen, Screen::Studio)
+            && self.studio.mode == Mode::Actors
+        {
+            self.drag(b, f);
+        }
+        Ok(())
+    }
+    fn shortcut(&self) -> Option<Msg> {
+        if self.modal != Modal::Closed {
+            return None;
+        }
+        if matches!(self.screen, Screen::Studio | Screen::Hidden) && is_key_pressed(KeyCode::F12) {
+            return Some(Msg::Photo);
+        }
+        match self.screen {
+            Screen::Hidden if is_mouse_button_pressed(MouseButton::Left) => Some(Msg::Back),
+            Screen::Studio if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::S) => {
+                Some(Msg::Save)
+            }
+            Screen::Wardrobe(_) => [
+                (KeyCode::Left, Msg::Pose(-1)),
+                (KeyCode::Right, Msg::Pose(1)),
+                (KeyCode::Q, Msg::Cycle(-1)),
+                (KeyCode::E, Msg::Cycle(1)),
+                (KeyCode::Backspace, Msg::Clear),
+                (KeyCode::C, Msg::Cycle(0)),
+            ]
+            .into_iter()
+            .find_map(|(key, msg)| is_key_pressed(key).then_some(msg)),
+            _ => None,
+        }
+    }
+    fn drag(&mut self, b: &mut Booth, f: &Frame) {
+        let pos = layout::mouse();
+        let canvas = self.studio.canvas(f.size);
+        if !is_mouse_button_down(MouseButton::Left) {
+            self.studio.drag = Drag::Idle;
+            return;
+        }
+        if is_mouse_button_pressed(MouseButton::Left)
+            && canvas.contains(pos)
+            && !f.panels.iter().any(|r| r.contains(pos))
+            && !f.hits.iter().any(|h| h.rect.contains(pos))
+        {
+            self.studio.drag = Drag::begin(b, canvas, pos);
+        }
+        self.studio.drag.apply(b, canvas, pos);
     }
 }
-
-fn remember_preferences(
-    editor_preferences: &mut Preferences,
-    settings: &Settings,
-    booth_ui: &BoothUi,
-    booth: &Booth,
-) {
-    // Observe only durable editor choices, not animation, scene data, popup
-    // transitions or scroll positions. Save in the same frame as each edit;
-    // saving a project never participates in this path.
-    let mut updated_preferences = editor_preferences.clone();
-    settings.capture_preferences(&mut updated_preferences);
-    booth_ui.capture_preferences(booth, &mut updated_preferences);
-    if updated_preferences != *editor_preferences {
-        *editor_preferences = updated_preferences;
-        if let Err(error) = editor_preferences.save() {
-            notifications::error(format!("Cannot save editor settings: {error}"));
+pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, prefs: Preferences) {
+    prevent_quit();
+    let mut app = App::new(&booth, prefs);
+    app.apply_preferences(&mut booth);
+    if let Err(e) = app.refresh() {
+        app.hub.library = Library::Error;
+        notifications::error(e);
+    }
+    let mut last_error = None;
+    loop {
+        platform::enforce_size();
+        let was_blocked = app.input.active() || app.job.busy();
+        app.interrupt();
+        if let Err(e) = app.tick(&mut booth) {
+            notifications::error(e);
         }
+        if app.prepare {
+            app.close_requested |= ui.prepare_scene(&mut booth).await;
+            app.prepare = false;
+        }
+        app.autosave.tick(&app.prefs, app.exit);
+        if app.exit && !app.autosave.busy() && !app.job.busy() {
+            break;
+        }
+        let mut f = app.frame(&booth, layout::size(), app.job.status());
+        app.motion.update(&mut f, get_frame_time());
+        feedback::pointer(&mut f);
+        notifications::append(&mut f);
+        match app.render(&mut booth, &mut ui, &f, fonts) {
+            Ok(()) => last_error = None,
+            Err(e) => {
+                if last_error.as_ref() != Some(&e) {
+                    notifications::error(e.clone());
+                    last_error = Some(e);
+                }
+                ui.renderer.draw(&f, fonts, None);
+            }
+        }
+        if !app.exit
+            && (!was_blocked || app.close_requested)
+            && let Err(e) = app.handle(&mut booth, &f)
+        {
+            notifications::error(e);
+        }
+        next_frame().await;
     }
 }

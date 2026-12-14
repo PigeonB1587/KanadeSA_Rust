@@ -22,8 +22,13 @@ impl Layer {
     pub fn crop(name: String, blend: [u8; 4], w: u32, h: u32, rgba: &[u8]) -> Option<Self> {
         let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
         for (y, row) in rgba.chunks_exact(w as usize * 4).enumerate() {
-            if let Some(start) = row.chunks_exact(4).position(|p| p[3] != 0) {
-                let end = row.chunks_exact(4).rposition(|p| p[3] != 0).unwrap();
+            if let Some(start) = row.as_chunks::<4>().0.iter().position(|p| p[3] != 0) {
+                let end = row
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .rposition(|p| p[3] != 0)
+                    .unwrap();
                 left = left.min(start as u32);
                 right = right.max(end as u32 + 1);
                 top = top.min(y as u32);
@@ -62,7 +67,11 @@ pub(crate) fn write(
 ) -> io::Result<()> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "PSD exceeds format limits");
     let count = i16::try_from(layers.len()).map_err(|_| invalid())?;
-    let alpha = merged.chunks_exact(4).any(|pixel| pixel[3] != 255);
+    let alpha = merged
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|pixel| pixel[3] != 255);
     // PSD stores layers bottom to top, with channel data in record order.
     let mut records = Vec::new();
     let mut channel_bytes = 0u64;
@@ -119,18 +128,18 @@ pub(crate) fn write(
         for c in 0..4 {
             out.write_all(&[0; 2])?; // raw channel
             plane.clear();
-            plane.extend(layer.rgba.chunks_exact(4).map(|p| p[c]));
+            plane.extend(layer.rgba.as_chunks::<4>().0.iter().map(|p| p[c]));
             out.write_all(&plane)?;
         }
     }
-    if size % 2 != 0 {
+    if !size.is_multiple_of(2) {
         out.write_all(&[0])?;
     }
     out.write_all(&[0; 4])?; // no global layer mask
     out.write_all(&[0; 2])?; // raw composite
     for c in 0..if alpha { 4 } else { 3 } {
         plane.clear();
-        plane.extend(merged.chunks_exact(4).map(|p| {
+        plane.extend(merged.as_chunks::<4>().0.iter().map(|p| {
             if alpha && c < 3 {
                 // PSD's merged RGB is matted against white when it has transparency.
                 255 - ((u16::from(255 - p[c]) * u16::from(p[3]) + 127) / 255) as u8

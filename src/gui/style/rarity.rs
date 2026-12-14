@@ -4,6 +4,18 @@ use serde::Deserialize;
 use std::{collections::HashMap, sync::OnceLock};
 
 const STANDARD: &str = "icons/ui/Non_Premium_Icons_All_round.png";
+static ITEMS: OnceLock<HashMap<String, Rarity>> = OnceLock::new();
+static COLORS: OnceLock<[Color; PREMIUM.len()]> = OnceLock::new();
+pub(super) fn warm() {
+    ITEMS.get_or_init(|| match crate::assets::read_config("catalog") {
+        Ok(response) => index(response),
+        Err(error) => {
+            tracing::warn!("Cannot load Preview cosmetic rarity: {error}");
+            HashMap::new()
+        }
+    });
+    COLORS.get_or_init(|| PREMIUM.map(center_color));
+}
 const DARK_GRAY: Color = Color::new(44.0 / 255.0, 46.0 / 255.0, 58.0 / 255.0, 1.0);
 const PREMIUM: [&str; 4] = [
     "icons/ui/Premium_Icons_Uncommon_round.png",
@@ -27,9 +39,10 @@ impl Rarity {
         if self.premium {
             (PREMIUM[index], WHITE)
         } else {
-            static COLORS: OnceLock<[Color; PREMIUM.len()]> = OnceLock::new();
-            let colors = COLORS.get_or_init(|| PREMIUM.map(center_color));
-            (STANDARD, colors[index])
+            (
+                STANDARD,
+                COLORS.get().map_or(DARK_GRAY, |colors| colors[index]),
+            )
         }
     }
 }
@@ -96,16 +109,9 @@ fn index(response: Response) -> HashMap<String, Rarity> {
 }
 
 pub(super) fn lookup(id: &str) -> Rarity {
-    static ITEMS: OnceLock<HashMap<String, Rarity>> = OnceLock::new();
     ITEMS
-        .get_or_init(|| match crate::assets::read_config("catalog") {
-            Ok(response) => index(response),
-            Err(error) => {
-                tracing::warn!("Cannot load Preview cosmetic rarity: {error}");
-                HashMap::new()
-            }
-        })
-        .get(id)
+        .get()
+        .and_then(|items| items.get(id))
         .copied()
         .unwrap_or_default()
 }
@@ -139,6 +145,7 @@ mod tests {
 
     #[test]
     fn all_backgrounds_decode_with_their_exact_asset_names() {
+        warm();
         for (tier, (name, [r, g, b])) in [
             ("Uncommon", [148, 223, 57]),
             ("Rare", [0, 183, 247]),

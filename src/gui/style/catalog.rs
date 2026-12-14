@@ -95,6 +95,7 @@ mod tests {
     use std::collections::HashMap;
     #[test]
     fn cosmetic_order_keeps_none_first_and_uses_premium_as_a_tiebreaker() {
+        rarity::warm();
         let ids = [
             "None",
             "ClothesSuitBlack",    // Epic, non-premium
@@ -112,6 +113,7 @@ mod tests {
 
     #[test]
     fn animals_rank_base_and_skin_ids_without_pinning_the_first_animal() {
+        rarity::warm();
         let ids = [
             "CharFox",
             "CharFox_SkinYellow",

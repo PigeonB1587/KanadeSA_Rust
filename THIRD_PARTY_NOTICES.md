@@ -14,19 +14,12 @@ Unity reference project's `Assets/Core/Texture2D/UGUI/ShopSparkle.png`.
 It is used for the same inventory marker as Unity's `InventoryItem.SparkleImage`;
 visibility follows `SkinGenerator.GetEnableSparkle` (`useCosmeticsAnimTrack`).
 
-`src/gui/background.rs` adapts the diagonal stripe shader in
-`phira/phira/src/scene/main.rs` (`STRIPE_MATERIAL` and `shader`), from
-the phira project. The source project's license is GNU GPL version 3.
-The adapted shader retains its stripe angle, spacing, duty cycle
-and movement speed, with screen-coordinate normalization and a reduced
-brightness increment (4% instead of 7%) in Dark mode. Day mode blends
-toward gray stripes (10%) using the shared theme transition.
-The GPL license text is included in `licenses/phira-GPL-3.0.txt`.
+`assets/fonts/Rubik/Rubik-Regular.ttf` and `Rubik-Bold.ttf` are Rubik fonts
+under the SIL Open Font License 1.1.
 
-`src/gui/notifications.rs` adapts phira's `prpr/src/ui/billboard.rs`
-(`MessageKind`, `Message`, `BillBoard`) and its message enqueue API in
-`prpr/src/scene.rs`, under GNU GPL version 3. It retains the message colors,
-right-side cubic slide, stacked-position smoothing, icon strip and lifetime
-bar. The adaptation uses this project's logical-pixel macroquad rendering,
-vector icons, bounded queues, repeated-message suppression, multiline text
-and an additional fade-out, without phira's scene/UI framework dependencies.
+`assets/ui/lobby/` and `assets/ui/studio/` contain PNG artwork from the
+supplied Super Animal Royale Unity reference assets (`Assets/Texture2D`).
+These include the loading fox, scenery, panel masks, tabs and wheel artwork.
+Ownership remains with the respective rightsholders. Redistribution rights
+for these images have not been confirmed. The Rust UI and its shaders are
+implemented in this project.

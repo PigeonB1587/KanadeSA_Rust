@@ -20,13 +20,13 @@ impl Character {
                 })?,
         );
 
-        if let Some(version) = skeleton_data.version() {
-            if !version.starts_with("4.2") {
-                tracing::warn!(
-                    "'{}' was exported with Spine {version}, but this runtime supports 4.2",
-                    config.name
-                );
-            }
+        if let Some(version) = skeleton_data.version()
+            && !version.starts_with("4.2")
+        {
+            tracing::warn!(
+                "'{}' was exported with Spine {version}, but this runtime supports 4.2",
+                config.name
+            );
         }
 
         let mut animation_state_data = AnimationStateData::new(skeleton_data.clone());

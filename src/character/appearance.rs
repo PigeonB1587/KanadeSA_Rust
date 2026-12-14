@@ -69,15 +69,14 @@ impl Character {
             .animation_state
             .set_animation_by_name(0, &animation, true)
             .map_err(|e| format!("{e:?}"))?;
-        if force {
-            if let Some(saved) = self
+        if force
+            && let Some(saved) = self
                 .animation
                 .pet_animation
                 .as_ref()
                 .filter(|p| p.clip == animation)
-            {
-                entry.set_track_time(saved.time);
-            }
+        {
+            entry.set_track_time(saved.time);
         }
         entry.set_mix_duration(0.0);
         self.pet_signature = signature;
@@ -139,8 +138,10 @@ impl Character {
         &self.wardrobe
     }
 
-    pub fn select_wardrobe_category(&mut self) {
-        self.wardrobe.category = (self.wardrobe.category + 1) % 5;
+    pub fn select_wardrobe_category(&mut self, category: usize) {
+        if category < self.wardrobe.items.len() {
+            self.wardrobe.category = category;
+        }
     }
 
     pub fn cycle_outfit(&mut self, direction: isize) {

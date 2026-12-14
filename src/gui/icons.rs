@@ -1,5 +1,4 @@
 //! Unity inventory fallback and optional white silhouettes, retaining source alpha.
-use macroquad::prelude::*;
 
 pub const FALLBACK: &str = crate::assets::FALLBACK_ICON;
 
@@ -12,45 +11,12 @@ pub fn path(icon: &str) -> String {
     }
 }
 
-fn whiten(bytes: &mut [u8]) {
-    for pixel in bytes.chunks_exact_mut(4) {
+pub(super) fn whiten(bytes: &mut [u8]) {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel[..3].fill(255);
     }
 }
 
-#[derive(Default)]
-pub struct IconCache(super::thumbnails::Cache);
-impl IconCache {
-    pub fn begin_frame(&mut self) {
-        self.0.begin_frame();
-    }
-    pub fn get(&mut self, icon: &str, white: bool) -> Option<&Texture2D> {
-        self.0.get(icon, white, || {
-            let load = |path: &str| -> Result<Image, String> {
-                Image::from_file_with_format(
-                    &std::fs::read(path).map_err(|e| e.to_string())?,
-                    Some(ImageFormat::Png),
-                )
-                .map_err(|e| e.to_string())
-            };
-            let image = load(&path(icon)).or_else(|_| load(FALLBACK));
-            match image {
-                Ok(mut image) => {
-                    if white {
-                        whiten(&mut image.bytes);
-                    }
-                    let texture = Texture2D::from_image(&image);
-                    texture.set_filter(FilterMode::Linear);
-                    Some(texture)
-                }
-                Err(error) => {
-                    tracing::warn!("Cannot load inventory fallback: {error}");
-                    None
-                }
-            }
-        })
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;

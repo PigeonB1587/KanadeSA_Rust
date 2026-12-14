@@ -29,7 +29,7 @@ impl Default for Preferences {
             language: "english".into(),
             last_project: None,
             inspector_visible: true,
-            inspector_tab: 0,
+            inspector_tab: 1,
             photo_longest: 1920,
             gif_longest: 720,
             gif_fps: 20,
@@ -78,7 +78,9 @@ impl Preferences {
         {
             self.last_project = None;
         }
-        self.inspector_tab = self.inspector_tab.min(2);
+        if self.inspector_tab > 4 {
+            self.inspector_tab = Self::default().inspector_tab;
+        }
         if ![1280, 1920, 2560].contains(&self.photo_longest) {
             self.photo_longest = 1920;
         }
@@ -159,7 +161,10 @@ mod tests {
         assert_eq!(preferences.gif_longest, 720);
         assert_eq!(preferences.gif_fps, 20);
         assert_eq!(preferences.gif_colors, 128);
-        assert_eq!(preferences.inspector_tab, 2);
+        assert_eq!(
+            preferences.inspector_tab,
+            Preferences::default().inspector_tab
+        );
         assert_eq!(preferences.last_project, None);
         assert_eq!(preferences.language, "english");
     }

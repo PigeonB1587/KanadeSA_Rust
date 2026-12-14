@@ -4,6 +4,10 @@ use super::*;
 
 impl Booth {
     pub fn save(&self) -> Result<(), String> {
+        let (characters, scene) = self.snapshot();
+        crate::persistence::save(&self.save_directory, &characters, &scene)
+    }
+    fn snapshot(&self) -> (CharacterFile, SceneFile) {
         let revision = crate::persistence::new_id();
         let count = self.active_count();
         let characters = CharacterFile {
@@ -30,13 +34,13 @@ impl Booth {
                 .map(|c| c.placement.clone())
                 .collect(),
         };
-        crate::persistence::save(&self.save_directory, &characters, &scene)
+        (characters, scene)
     }
     pub fn load(&mut self) -> Result<(), String> {
         let (characters, scene) = crate::persistence::load(&self.save_directory)?;
         self.restore_scene(characters, scene)
     }
-    pub(super) fn restore_scene(
+    pub(crate) fn restore_scene(
         &mut self,
         characters: CharacterFile,
         scene: SceneFile,
@@ -100,7 +104,7 @@ impl Booth {
             .map(|p| p.directory())
             .ok_or_else(|| "Create or open a project first".into())
     }
-    pub fn save_project(&mut self, ratio: &str) -> Result<(), String> {
+    pub(crate) fn project_snapshot(&mut self, ratio: &str) -> Result<Snapshot, String> {
         let mut project = self
             .project
             .clone()
@@ -112,11 +116,6 @@ impl Booth {
         project.character_count = self.active_count();
         project.updated_at =
             chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        let directory = project.directory();
-        std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        for folder in ["photos", "gifs"] {
-            std::fs::create_dir_all(directory.join(folder)).map_err(|e| e.to_string())?;
-        }
         let (w, h) = ratio.split_once(':').ok_or("Invalid canvas ratio")?;
         let (w, h): (u32, u32) = (
             w.parse().map_err(|_| "Invalid ratio")?,
@@ -136,7 +135,66 @@ impl Booth {
         set_default_camera();
         rendered?;
         let image = image.ok_or("Cannot render project overview")?;
-        let mut pixels = image.bytes;
+        let (characters, scene) = self.snapshot();
+        Ok(Snapshot {
+            project,
+            characters,
+            scene,
+            width,
+            height,
+            pixels: image.bytes,
+        })
+    }
+}
+pub(crate) struct Snapshot {
+    pub project: crate::project::Project,
+    characters: CharacterFile,
+    scene: SceneFile,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+impl Snapshot {
+    pub fn write(
+        self,
+        fresh: bool,
+        export: Option<&Path>,
+    ) -> Result<crate::project::Project, String> {
+        let directory = self.project.directory();
+        if fresh {
+            std::fs::create_dir_all(crate::project::ROOT).map_err(|e| e.to_string())?;
+            std::fs::create_dir(&directory).map_err(|e| e.to_string())?;
+        }
+        let result = self.persist(export);
+        if result.is_err()
+            && fresh
+            && let Err(e) = std::fs::remove_dir_all(&directory)
+        {
+            tracing::warn!("Cannot clean {}: {e}", directory.display());
+        }
+        result
+    }
+    fn persist(self, export: Option<&Path>) -> Result<crate::project::Project, String> {
+        let Self {
+            project,
+            characters,
+            scene,
+            width,
+            height,
+            mut pixels,
+        } = self;
+        let directory = project.directory();
+        for folder in ["photos", "gifs"] {
+            std::fs::create_dir_all(directory.join(folder)).map_err(|e| e.to_string())?;
+        }
+        let path = export.map(crate::project::export_path).transpose()?;
+        if path
+            .as_ref()
+            .is_some_and(|p| std::fs::symlink_metadata(p).is_ok())
+        {
+            return Err("导出文件已存在，请更换路径".into());
+        }
+
         let stride = width as usize * 4;
         for y in 0..height as usize / 2 {
             let (top, bottom) = pixels.split_at_mut((height as usize - 1 - y) * stride);
@@ -150,31 +208,23 @@ impl Booth {
             .open(&pending)
             .and_then(|file| file.sync_all())
             .map_err(|e| e.to_string())?;
-        let old_directory = std::mem::replace(&mut self.save_directory, directory.clone());
-        let saved = self.save();
-        self.save_directory = old_directory;
-        saved?;
+        crate::persistence::save(&directory, &characters, &scene)?;
         project.write().map_err(|e| format!("Scene data saved, but project details could not be updated: {e}. Retry Save project before leaving."))?;
-        self.save_directory = directory;
-        self.project = Some(project);
-        std::fs::rename(pending, self.save_directory.join("thumbnail.png")).map_err(|e| {
+        std::fs::rename(pending, directory.join("thumbnail.png")).map_err(|e| {
             format!(
                 "Project saved, but its overview could not be updated: {e}. Retry Save project."
             )
         })?;
-        Ok(())
-    }
-    pub fn open_project(&mut self, id: &str) -> Result<(), String> {
-        let project = crate::project::Project::read(id)?;
-        let previous = std::mem::replace(&mut self.save_directory, project.directory());
-        if let Err(error) = self.load() {
-            self.save_directory = previous;
-            return Err(error);
+        if let Some(path) = path {
+            crate::project::ProjectFile::new(&project, characters, scene)
+                .write_new(&path)
+                .map_err(|e| format!("项目已保存，导出失败 {e}"))?;
         }
-        self.project = Some(project);
-        Ok(())
+        Ok(project)
     }
-    pub fn create_project(&mut self, name: &str) -> Result<(), String> {
+}
+impl Booth {
+    pub(crate) fn fresh(&self, name: &str) -> Result<Self, String> {
         let project = crate::project::Project::new(name)?;
         let mut character = self.characters[0].duplicate()?;
         let mut data = self.default_character.clone();
@@ -191,58 +241,6 @@ impl Booth {
         fresh.render_options = self.render_options;
         fresh.set_language(self.language.clone());
         fresh.project = Some(project);
-        fresh.save_project("16:9")?;
-        *self = fresh;
-        Ok(())
-    }
-    pub fn rename_project(&mut self, name: &str) -> Result<(), String> {
-        let mut project = self.project.clone().ok_or("No open project")?;
-        project.name = crate::project::clean_name(name)?;
-        project.write()?;
-        self.project = Some(project);
-        Ok(())
-    }
-    pub fn export_project(&mut self, path: &Path, ratio: &str) -> Result<PathBuf, String> {
-        let path = crate::project::export_path(path)?;
-        if std::fs::symlink_metadata(&path).is_ok() {
-            return Err("That file already exists; choose a different export path".into());
-        }
-        // Export exactly the saved creation, including the live stage ratio.
-        self.save_project(ratio)?;
-        let project = self.project.as_ref().ok_or("No open project")?;
-        let (characters, scene) = crate::persistence::load(&project.directory())?;
-        crate::project::ProjectFile::new(project, characters, scene)
-            .write_new(&path)
-            .map_err(|e| format!("Project saved, but export failed: {e}"))?;
-        Ok(path)
-    }
-    pub fn import_project(&mut self, path: &Path) -> Result<(), String> {
-        // Validate data and construct every runtime in isolation. Invalid input
-        // never changes the open project or writes into the source location.
-        let file = crate::project::ProjectFile::read(path)?;
-        let project = crate::project::Project::new(&file.name)?;
-        let character = self.characters[0].duplicate()?;
-        let mut imported = Self::new(character)?;
-        imported.default_character = self.default_character.clone();
-        imported.render_options = self.render_options;
-        imported.set_language(self.language.clone());
-        imported.restore_scene(file.characters, file.scene)?;
-        // Reserve a new private directory, then publish metadata only after a
-        // complete save. On failure remove only the directory we just created.
-        std::fs::create_dir_all(crate::project::ROOT).map_err(|e| e.to_string())?;
-        let directory = project.directory();
-        std::fs::create_dir(&directory).map_err(|e| e.to_string())?;
-        imported.project = Some(project);
-        if let Err(error) = imported.save_project(&file.canvas_ratio) {
-            if let Err(cleanup) = std::fs::remove_dir_all(&directory) {
-                tracing::warn!(
-                    "Cannot clean failed project import {}: {cleanup}",
-                    directory.display()
-                );
-            }
-            return Err(error);
-        }
-        *self = imported;
-        Ok(())
+        Ok(fresh)
     }
 }

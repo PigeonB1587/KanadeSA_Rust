@@ -177,10 +177,7 @@ pub async fn recorder(
     booth.characters[0].restore(&original, placement)?;
     // Theme affects GUI only: the exact same scene pixels must survive switching.
     let dark = booth.capture_pixels(320, 180)?;
-    for _ in 0..100 {
-        gui::widgets::paint::update_theme(true);
-        next_frame().await;
-    }
+    gui::app::studio_shot(booth, font, bold, true).await?;
     let light = booth.capture_pixels(320, 180)?;
     if dark != light {
         return Err("GUI theme recolored the scene capture".into());
@@ -223,19 +220,7 @@ pub async fn recorder(
     }
     booth.render_options = crate::booth::RenderOptions::default();
     for theme in [false, true] {
-        for _ in 0..100 {
-            gui::widgets::paint::update_theme(theme);
-            next_frame().await;
-        }
-        booth.render(1280, 720, false)?;
-        clear_background(gui::widgets::paint::surface(Color::from_rgba(
-            24, 24, 32, 255,
-        )));
-        gui::layout::begin();
-        let mut ui = gui::booth::BoothUi::default();
-        ui.draw_canvas(booth);
-        ui.draw(booth, font, bold, true);
-        set_default_camera();
+        gui::app::studio_shot(booth, font, bold, theme).await?;
         get_screen_data().export_png(
             directory
                 .join(if theme { "gui-day.png" } else { "gui-dark.png" })
@@ -452,69 +437,7 @@ pub async fn run(
     booth.switch_background(1);
     booth.watermark = Watermark::Right;
     booth.render(1280, 720, false)?;
-    clear_background(Color::from_rgba(24, 24, 32, 255));
-    gui::layout::begin();
-    let mut ui = gui::booth::BoothUi::default();
-    ui.draw_canvas(booth);
-    ui.draw(booth, font, bold, false);
-    let mut settings = gui::settings::Settings::default();
-    settings.booth_mode = true;
-    settings.draw(booth.selected_mut().unwrap(), font, bold, false);
-    screen(directory, "booth-ui")?;
-    next_frame().await;
-    let mut controls = gui::style::Controls::default();
-    for (width, height) in [
-        (1280.0, 720.0),
-        (640.0, 360.0),
-        (480.0, 720.0),
-        (480.0, 320.0),
-    ] {
-        request_new_screen_size(width, height);
-        for _ in 0..4 {
-            next_frame().await;
-        }
-        clear_background(Color::from_rgba(24, 24, 32, 255));
-        gui::layout::begin();
-        ui.draw_canvas(booth);
-        ui.draw(booth, font, bold, false);
-        settings.booth_mode = true;
-        settings.draw(booth.selected_mut().unwrap(), font, bold, false);
-        screen(directory, &format!("booth-{width}x{height}"))?;
-        next_frame().await;
-        let mut picker = gui::equipment::EquipmentPicker::default();
-        for (kind, name) in [
-            (gui::equipment::Kind::Weapon, "weapons"),
-            (gui::equipment::Kind::Emote, "emotes"),
-        ] {
-            picker.open(kind, &booth.selected().unwrap().id);
-            for frame in 0..20 {
-                clear_background(Color::from_rgba(24, 24, 32, 255));
-                gui::layout::begin();
-                ui.draw_canvas(booth);
-                picker.toolbar(booth, ui.rects().0, font, vec2(-10000.0, -10000.0));
-                picker.draw(booth, font, bold, vec2(-10000.0, -10000.0));
-                if frame == 19 {
-                    screen(directory, &format!("picker-{name}-{width}x{height}"))?;
-                }
-                next_frame().await;
-            }
-        }
-        for (index, name) in [(1, "umbrella"), (2, "gem")] {
-            booth.selected = Some(index);
-            clear_background(Color::from_rgba(24, 24, 32, 255));
-            booth.draw_preview()?;
-            let c = booth.selected_mut().unwrap();
-            gui::layout::begin();
-            controls.draw(c, font, bold, false);
-            ui.preview_close(font, false);
-            settings.booth_mode = false;
-            settings.draw(c, font, bold, false);
-            let mut info = gui::style::Info::default();
-            info.draw(c, font, bold, false);
-            screen(directory, &format!("preview-{name}-{width}x{height}"))?;
-            next_frame().await;
-        }
-    }
+    gui::app::verify(booth, directory, font, bold).await?;
     // Keep a hidden resource owner when empty, then recreate a fresh identity.
     while booth.active_count() > 0 {
         booth.remove();
@@ -535,7 +458,7 @@ pub async fn run(
     Ok(())
 }
 
-fn screen(directory: &Path, name: &str) -> Result<(), String> {
+pub(crate) fn screen(directory: &Path, name: &str) -> Result<(), String> {
     set_default_camera();
     unsafe {
         get_internal_gl().flush();

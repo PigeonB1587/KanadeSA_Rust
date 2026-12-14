@@ -65,11 +65,27 @@ impl Booth {
     }
 
     pub fn render(&mut self, width: u32, height: u32, capture: bool) -> Result<(), String> {
+        self.render_with_marker(width, height, capture, None)
+    }
+
+    pub(crate) fn render_with_marker(
+        &mut self,
+        width: u32,
+        height: u32,
+        capture: bool,
+        mut marker: Option<(Rect, &Texture2D)>,
+    ) -> Result<(), String> {
         let (bg, hide_background, clear) = self.prepare_render(capture)?;
         let size = vec2(width as f32, height as f32);
         self.begin_render(size, clear);
         let view = Self::render_view(size);
         for item in self.draw_items(&bg, hide_background) {
+            // The editor marker belongs on the ground, behind the scene entities.
+            if !matches!(item, DrawItem::Background | DrawItem::Shadow(_))
+                && let Some((rect, texture)) = marker.take()
+            {
+                draw_marker(rect, texture);
+            }
             self.draw_item(item, &bg, size, view);
         }
         Self::end_render();
@@ -129,7 +145,7 @@ impl Booth {
             DrawItem::Shadow(i) => {
                 let c = &self.characters[i];
                 let p = &c.placement;
-                let scale = perspective(&bg, p.position[1]) * 0.9 * p.scale;
+                let scale = perspective(bg, p.position[1]) * 0.9 * p.scale;
                 let center = world_to_canvas(p.position, size);
                 if let Some((texture, _)) = self.sprites.get("booth/shadow.png") {
                     let extent =
@@ -158,7 +174,7 @@ impl Booth {
             }
             DrawItem::Character(i) => {
                 let c = &mut self.characters[i];
-                let scale = perspective(&bg, c.placement.position[1]);
+                let scale = perspective(bg, c.placement.position[1]);
                 c.draw_world(view, scale, &self.target);
             }
             DrawItem::Gem(i) => {
@@ -172,8 +188,8 @@ impl Booth {
             }
             DrawItem::Pet(i) => {
                 let c = &mut self.characters[i];
-                let pos = c.pet_position(perspective(&bg, c.placement.position[1]));
-                c.draw_pet(view, pos, perspective(&bg, pos[1]), &self.target);
+                let pos = c.pet_position(perspective(bg, c.placement.position[1]));
+                c.draw_pet(view, pos, perspective(bg, pos[1]), &self.target);
             }
             DrawItem::Watermark => {
                 let s = size.y / 1080.0;
@@ -260,4 +276,20 @@ impl Booth {
         gl_use_default_material();
         set_default_camera();
     }
+}
+
+fn draw_marker(rect: Rect, texture: &Texture2D) {
+    let size = vec2(texture.width(), texture.height());
+    let size = size * (rect.w / size.x).min(rect.h / size.y);
+    let origin = rect.center() - size * 0.5;
+    draw_texture_ex(
+        texture,
+        origin.x,
+        origin.y,
+        WHITE,
+        DrawTextureParams {
+            dest_size: Some(size),
+            ..Default::default()
+        },
+    );
 }

@@ -1,9 +1,8 @@
 # 核心模块职责
 
 模块入口保留数据类型、状态和主要调度逻辑，子模块按职责组织实现。
-外部继续使用 `crate::character`、`crate::booth` 和 `crate::gui::booth`，
-不依赖内部文件布局。子模块可以访问入口的私有状态；跨子模块辅助方法仅使用
-`pub(super)`，不扩大对外 API。
+外部继续使用 `crate::character`、`crate::booth` 和 `crate::gui::app`，
+不依赖内部文件布局。子模块可以访问入口的私有状态。跨子模块辅助方法优先限制在父模块或 `crate::gui` 的可见范围内。
 
 ## 角色：`src/character/`
 
@@ -19,29 +18,20 @@
 - `render.rs`：精灵资源缓存与场景渲染。
 - `storage.rs`：场景恢复、项目保存、创建、导入和导出。
 - `capture.rs`：截图和像素读取。
+- `psd.rs` 在主线程生成分层快照，后台写入 PSD、图册和索引。
 - `tests.rs`：资源元数据、坐标和透明度回归测试。
 - `src/booth.rs`：展台状态、实体管理、预览及共享坐标转换。
 
-## 界面调度与换装：`src/gui/`
+## 界面调度与换装 `src/gui/`
 
-- `app.rs`：帧调度、展台与预览的输入分配、偏好保存和通知。
-- `style.rs`：预览过渡、独立试穿角色、换装操作和外观回写。
-- `style/catalog.rs`：目录索引、多语言搜索和筛选。
-- `style/view.rs` 与 `style/view/grid.rs`：分类栏、搜索框与虚拟化网格，向试穿会话返回操作。
-- `style/view/info.rs` 与 `style/view/coordinates.rs`：预览信息栏、Info 面板和坐标网格。
-- `theme.rs`、`widgets.rs`：主题配色、通用控件、弹层和绘制状态。
-- `icons.rs` 与 `thumbnails.rs`：图标路径、缺图回退、白化处理和每帧限量加载的纹理缓存。
-
-## 展台界面：`src/gui/booth/`
-
-- `controls.rs`：标签、按钮、滑块及检查器点击状态。
-- `projects.rs`：项目操作与操作结果通知。
-- `preferences.rs`：编辑器偏好的应用和读取。
-- `pickers.rs`：比例、场景和动画选择面板。
-- `interaction.rs`：预览关闭及实体拖动交互。
-- `inspector.rs`：检查器布局和属性编辑。
-- `tests.rs`：不同窗口尺寸的布局回归测试。
-- `src/gui/booth.rs`：界面状态、默认值、主绘制流程和录制调度。
+- `app.rs` 管理大厅、照相亭、隐藏界面和独立换装会话。`app/` 中的 `autosave.rs`、`presentation.rs` 和 `feedback.rs` 分别负责设置保存、场景合成与交互反馈。`verify.rs` 驱动图形和项目回归。
+- `design.rs`、`layout.rs` 和 `platform.rs` 定义色板、九宫格边界、逻辑布局和窗口尺寸约束。
+- `frame.rs` 记录绘制命令和命中区。`interaction.rs` 处理滚动、焦点、滑块和按下释放。`message.rs` 定义事件。
+- `update.rs` 应用编辑指令。`update/projects.rs` 管理项目工作流，`update/output.rs` 启动照片、动图和分层导出。
+- `jobs.rs` 通过有界通道返回文件操作结果。`textures.rs` 在后台解码，主线程限量上传纹理。`render.rs` 负责 GPU 绘制和局部遮罩模糊。
+- `lobby.rs`、`hub.rs`、`settings.rs`、`dialogs.rs` 分别负责动态背景、项目大厅、设置、确认与选择器。
+- `studio.rs` 和 `studio/` 负责画布布局、人物面板、场景、拖动和输出控件。
+- `style.rs` 管理独立预览和外观回写。`style/` 负责本地化搜索、稀有度排序、分类和可见网格。
 
 ## 其他模块
 
@@ -49,5 +39,5 @@
 `tests.rs`，通过 `#[cfg(test)] mod tests` 加载，生产构建不包含测试代码。
 
 新增功能优先归入对应职责模块，不按固定行数拆文件，也不要将业务逻辑重新堆入入口。
-验证命令：`cargo fmt --check`、`cargo check --tests`、`cargo test`。
+验证使用 `cargo fmt --check`、`cargo clippy --locked --offline -- -D warnings` 和 `cargo test --locked --offline`。
 部分外观资源回归测试需要数分钟，运行时应留足超时时间。

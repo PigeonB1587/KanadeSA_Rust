@@ -3,18 +3,6 @@
 use super::*;
 
 impl Booth {
-    pub fn capture(&mut self, width: u32, height: u32) -> Result<PathBuf, String> {
-        // Unity PreviewCapture.GetFinalSavePath: local yyyyMMddHHmmss.png.
-        let path = self.project_directory()?.join("photos").join(format!(
-            "{}.png",
-            chrono::Local::now().format("%Y%m%d%H%M%S")
-        ));
-        self.capture_to(&path, width, height)?;
-        Ok(path)
-    }
-}
-
-impl Booth {
     pub fn capture_to(&mut self, path: &Path, width: u32, height: u32) -> Result<(), String> {
         let pixels = self.capture_pixels(width, height)?;
         if let Some(parent) = path.parent() {

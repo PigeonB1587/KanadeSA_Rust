@@ -339,14 +339,11 @@ impl Wardrobe {
             unsafe {
                 let mut template =
                     spSkin_getAttachment(source.c_ptr(), slot_index, template_name.as_ptr());
-                if template.is_null() {
-                    if let Some(default) = self.data.find_skin("default") {
-                        template = spSkin_getAttachment(
-                            default.c_ptr(),
-                            slot_index,
-                            template_name.as_ptr(),
-                        );
-                    }
+                if template.is_null()
+                    && let Some(default) = self.data.find_skin("default")
+                {
+                    template =
+                        spSkin_getAttachment(default.c_ptr(), slot_index, template_name.as_ptr());
                 }
                 if template.is_null() {
                     return Err(format!(
@@ -376,14 +373,14 @@ impl Wardrobe {
                                 front_slot.index() as i32,
                                 template_name.as_ptr(),
                             );
-                            if front_template.is_null() {
-                                if let Some(default) = self.data.find_skin("default") {
-                                    front_template = spSkin_getAttachment(
-                                        default.c_ptr(),
-                                        front_slot.index() as i32,
-                                        template_name.as_ptr(),
-                                    );
-                                }
+                            if front_template.is_null()
+                                && let Some(default) = self.data.find_skin("default")
+                            {
+                                front_template = spSkin_getAttachment(
+                                    default.c_ptr(),
+                                    front_slot.index() as i32,
+                                    template_name.as_ptr(),
+                                );
                             }
                             // Region-only templates without a front counterpart retain
                             // the historical fallback; weighted meshes must use the

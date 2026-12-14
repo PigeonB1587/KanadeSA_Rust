@@ -241,7 +241,7 @@ impl Booth {
     fn draw_preview_gem(gem: Option<(Rect, f32)>, sprite: Option<&(Texture2D, SpriteMeta)>) {
         crate::gui::layout::begin();
         if let (Some((rect, alpha)), Some((texture, _))) = (gem, sprite) {
-            crate::gui::widgets::paint::draw_texture_ex(
+            draw_texture_ex(
                 texture,
                 rect.x,
                 rect.y,
@@ -321,14 +321,13 @@ impl Booth {
     }
 }
 pub fn unpremultiply(bytes: &mut [u8]) {
-    for pixel in bytes.chunks_exact_mut(4) {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
         let a = pixel[3] as u32;
-        if a == 0 {
-            pixel[..3].fill(0)
-        } else {
-            for c in &mut pixel[..3] {
-                *c = (((*c as u32) * 255 + a / 2) / a).min(255) as u8;
-            }
+        for c in &mut pixel[..3] {
+            *c = (u32::from(*c) * 255 + a / 2)
+                .checked_div(a)
+                .unwrap_or(0)
+                .min(255) as u8;
         }
     }
 }

@@ -1,11 +1,9 @@
-use super::widgets::{
-    self,
-    paint::{draw_rectangle, draw_text_ex},
-};
-use crate::{character::Character, gui_scale, version};
+//! The studio and settings edit the same validated Preferences, including output defaults.
+use super::{design::*, frame::*, message::*};
+use crate::preferences::Preferences;
 use macroquad::prelude::*;
 
-pub const LANGUAGES: [(&str, &str); 12] = [
+const LANGUAGES: [(&str, &str); 12] = [
     ("english", "English"),
     ("schinese", "简体中文"),
     ("tchinese", "繁體中文"),
@@ -19,377 +17,153 @@ pub const LANGUAGES: [(&str, &str); 12] = [
     ("latam", "Español (Latinoamérica)"),
     ("brazilian", "Português (Brasil)"),
 ];
-
-pub struct Settings {
-    preferences: crate::preferences::Preferences,
-    startup_vsync: bool,
-    pub booth_mode: bool,
-    open: bool,
-    transition: super::widgets::Transition,
-    dropdown: bool,
-    dropdown_transition: super::widgets::Transition,
-    scroll: f32,
-    content_drag: crate::drag_scroll::DragScroll,
-    modal_this_frame: bool,
-    body_scroll: f32,
-    body_drag: crate::drag_scroll::DragScroll,
+pub(super) const OUTPUT: [Setting; 4] =
+    [Setting::Photo, Setting::Gif, Setting::Fps, Setting::Colors];
+pub(super) const VISIBLE: [Setting; 3] = [Setting::Shadows, Setting::Pets, Setting::Gems];
+pub(super) fn switch(on: bool) -> &'static str {
+    if on { "开启" } else { "关闭" }
 }
-impl Default for Settings {
-    fn default() -> Self {
-        let preferences = crate::preferences::Preferences::load();
-        let startup_vsync = preferences.vsync;
-        Self {
-            preferences,
-            startup_vsync,
-            booth_mode: false,
-            open: false,
-            transition: Default::default(),
-            dropdown: false,
-            dropdown_transition: Default::default(),
-            scroll: 0.0,
-            content_drag: Default::default(),
-            modal_this_frame: false,
-            body_scroll: 0.0,
-            body_drag: Default::default(),
-        }
-    }
-}
-impl Settings {
-    pub fn capture_preferences(&self, preferences: &mut crate::preferences::Preferences) {
-        preferences.vsync = self.preferences.vsync;
-        preferences.light = self.preferences.light;
-    }
-
-    pub fn light(&self) -> bool {
-        self.preferences.light
-    }
-    pub fn is_visible(&self) -> bool {
-        self.open || self.transition.visible() || self.modal_this_frame
-    }
-    pub fn blocks_input(&self) -> bool {
-        self.is_visible()
-            || (is_mouse_button_pressed(MouseButton::Left)
-                && self.button().contains(gui_scale::mouse()))
-    }
-    fn button(&self) -> Rect {
-        if self.booth_mode {
-            return super::layout::BoothLayout::new(gui_scale::size(), true).settings;
-        }
-        Rect::new(
-            gui_scale::size().x
-                - if gui_scale::compact() && !self.booth_mode {
-                    166.0
-                } else {
-                    94.0
-                },
-            10.0,
-            82.0,
-            32.0,
-        )
-    }
-    fn toggle(&mut self) {
-        self.open = !self.open;
-        self.dropdown = false;
-        self.content_drag.cancel();
-    }
-    /// Paint alongside the toolbar, before any popup backdrops are drawn.
-    pub fn draw_button(button: Rect, bold: &Font) {
-        draw_rectangle(
-            button.x,
-            button.y,
-            button.w,
-            button.h,
-            Color::from_rgba(30, 31, 40, 255),
-        );
-        let text = measure_text("SETTINGS", Some(bold), 13, 1.0);
-        label(
-            "SETTINGS",
-            button.x + (button.w - text.width) * 0.5,
-            button.y + (button.h - text.height) * 0.5 + text.offset_y,
-            13,
-            bold,
-            WHITE,
-        );
-    }
-    pub fn draw(
-        &mut self,
-        character: &mut Character,
-        font: &Font,
-        bold: &Font,
-        input_blocked: bool,
-    ) {
-        let size = gui_scale::size();
-        self.modal_this_frame = self.open || self.transition.visible();
-        let mouse = if input_blocked {
-            vec2(-10000.0, -10000.0)
-        } else {
-            gui_scale::mouse()
-        };
-        let click = !input_blocked && is_mouse_button_pressed(MouseButton::Left);
-        let button = self.button();
-        if click && button.contains(mouse) {
-            super::audio::click();
-            self.toggle();
-        }
-        self.transition.update(self.open);
-        // BoothUi paints its toolbar button underneath all booth popups.
-        if !self.booth_mode {
-            Self::draw_button(button, bold);
-        }
-        if !self.open && !self.transition.visible() {
-            self.dropdown_transition.update(false);
-            return;
-        }
-        self.transition.backdrop();
-        let width = (size.x - 32.0).min(440.0);
-        let height = (size.y - 80.0).clamp(1.0, 430.0);
-        let x = (size.x - width) * 0.5;
-        let panel = self.transition.panel(
-            self.open,
-            Rect::new(x, 56.0 + (size.y - 80.0 - height) * 0.5, width, height),
-        );
-        let y = panel.y;
-        let mouse = self.transition.mouse(self.open, mouse);
-        let _opacity = self.transition.scope();
-        super::shadow::surface(panel, widgets::SURFACE, super::shadow::Elevation::Popup);
-        let close = widgets::popup_header(panel, "Settings", font, bold);
-        let child_active = self.dropdown || self.dropdown_transition.visible();
-        let close_parent =
-            self.open && widgets::dismiss_layer(panel, close, button, mouse, !child_active);
-        if close_parent {
-            self.toggle();
-        }
-        let mouse = if self.open { mouse } else { widgets::BLOCKED };
-        let body = Rect::new(x + 12.0, y + 48.0, width - 24.0, (height - 60.0).max(1.0));
-        let body_mouse = if !child_active && body.contains(mouse) {
-            mouse
-        } else {
-            widgets::BLOCKED
-        };
-        let tapped = widgets::scroll(
-            body,
-            body_mouse,
-            &mut self.body_scroll,
-            (310.0 - body.h).max(0.0),
-            &mut self.body_drag,
-        );
-        let content_y = y - self.body_scroll;
-        super::layout::clip(body);
-        label("Language", x + 20.0, content_y + 65.0, 13, font, GRAY);
-        let field = Rect::new(x + 20.0, content_y + 76.0, width - 40.0, 34.0);
-        draw_rectangle(
-            field.x,
-            field.y,
-            field.w,
-            field.h,
-            Color::from_rgba(36, 37, 47, 255),
-        );
-        let current = LANGUAGES
-            .iter()
-            .find(|(key, _)| *key == character.wardrobe().language)
-            .map(|(_, name)| *name)
-            .unwrap_or(&character.wardrobe().language);
-        label(current, field.x + 10.0, field.y + 23.0, 14, font, WHITE);
-        label(
-            "v",
-            field.x + field.w - 22.0,
-            field.y + 23.0,
-            13,
-            font,
-            GRAY,
-        );
-        if self.open && tapped && field.contains(body_mouse) {
-            super::audio::click();
-            self.dropdown = !self.dropdown;
-            self.content_drag.cancel();
-        }
-        for (i, title) in [
-            format!(
-                "VSync: {}{}",
-                if self.preferences.vsync { "on" } else { "off" },
-                if self.preferences.vsync != self.startup_vsync {
-                    " · restart required"
-                } else {
-                    ""
-                }
-            ),
-            format!(
-                "GUI theme: {}",
-                if self.preferences.light {
-                    "Day"
-                } else {
-                    "Dark"
-                }
-            ),
-        ]
+fn next(value: &mut u32, values: &[u32]) {
+    *value = values
         .iter()
-        .enumerate()
-        {
-            let row = Rect::new(
-                x + 20.0,
-                content_y + 122.0 + i as f32 * 44.0,
-                width - 40.0,
-                36.0,
-            );
-            draw_rectangle(
-                row.x,
-                row.y,
-                row.w,
-                row.h,
-                Color::from_rgba(36, 37, 47, 255),
-            );
-            label(title, row.x + 10.0, row.y + 23.0, 13, font, WHITE);
-            if self.open && tapped && row.contains(body_mouse) {
-                super::audio::click();
-                if i == 0 {
-                    self.preferences.vsync = !self.preferences.vsync;
-                } else {
-                    self.preferences.light = !self.preferences.light;
-                }
-                if i == 0 {
-                    super::notifications::warn("VSync changed · restart to apply");
-                }
+        .position(|v| v == value)
+        .map_or(values[0], |i| values[(i + 1) % values.len()]);
+}
+pub(super) fn change(p: &mut Preferences, key: Setting, languages: &[String]) {
+    match key {
+        Setting::Language(i) => {
+            if let Some(v) = languages.get(i) {
+                p.language.clone_from(v)
             }
         }
-        for (i, line) in [
-            format!("Version: {}", version::VERSION),
-            format!("Version ID: {}", version::VERSION_ID),
-            format!("Spine asset game version: {}", version::SPINE_GAME_VERSION),
-        ]
-        .iter()
-        .enumerate()
-        {
-            label(
-                line,
-                x + 20.0,
-                content_y + 234.0 + i as f32 * 24.0,
-                12,
-                font,
-                GRAY,
-            );
-        }
-        super::layout::end_clip();
-        self.dropdown_transition.update(self.dropdown);
-        if self.dropdown || self.dropdown_transition.visible() {
-            let dropdown_panel = self.dropdown_transition.panel(
-                self.dropdown,
-                Rect::new(
-                    field.x,
-                    field.y + field.h + 4.0,
-                    field.w,
-                    (y + height - field.y - field.h - 16.0).max(32.0),
-                ),
-            );
-            let list = Rect::new(
-                dropdown_panel.x,
-                dropdown_panel.y,
-                dropdown_panel.w,
-                dropdown_panel.h,
-            );
-            let languages: Vec<(&str, &str)> = character
-                .wardrobe()
-                .available_languages
-                .iter()
-                .map(|key| {
-                    (
-                        key.as_str(),
-                        LANGUAGES
-                            .iter()
-                            .find(|(known, _)| known == key)
-                            .map(|(_, name)| *name)
-                            .unwrap_or(key.as_str()),
-                    )
-                })
-                .collect();
-            let row_height = 40.0;
-            let max = (languages.len() as f32 * row_height - list.h).max(0.0);
-            let mouse = self
-                .dropdown_transition
-                .mouse(self.dropdown && self.open, mouse);
-            if self.dropdown
-                && widgets::dismiss_except(
-                    dropdown_panel,
-                    Rect::new(-10000.0, -10000.0, 0.0, 0.0),
-                    field,
-                    mouse,
-                )
-            {
-                self.dropdown = false;
-            }
-            let mouse = if self.dropdown {
-                mouse
+        Setting::Day => p.light = !p.light,
+        Setting::Vsync => p.vsync = !p.vsync,
+        Setting::Shadows => p.show_shadows = !p.show_shadows,
+        Setting::Pets => p.show_pets = !p.show_pets,
+        Setting::Gems => p.show_gems = !p.show_gems,
+        Setting::Photo => next(&mut p.photo_longest, &[1280, 1920, 2560]),
+        Setting::Gif => next(&mut p.gif_longest, &[480, 720, 1080]),
+        Setting::Fps => next(&mut p.gif_fps, &[10, 20, 25, 50]),
+        Setting::Colors => next(&mut p.gif_colors, &[64, 128, 256]),
+    }
+}
+pub(super) fn caption(p: &Preferences, key: Setting) -> String {
+    match key {
+        Setting::Day => format!("界面主题    {}", if p.light { "日间" } else { "夜间" }),
+        Setting::Vsync => format!("垂直同步    {}", switch(p.vsync)),
+        Setting::Shadows => format!("角色阴影    {}", switch(p.show_shadows)),
+        Setting::Pets => format!("显示宠物    {}", switch(p.show_pets)),
+        Setting::Gems => format!("等级宝石    {}", switch(p.show_gems)),
+        Setting::Photo => format!("照片 / PSD    {} px", p.photo_longest),
+        Setting::Gif => format!("动图尺寸    {} px", p.gif_longest),
+        Setting::Fps => format!("帧率    {} fps", p.gif_fps),
+        Setting::Colors => format!("动图质量    {} 色", p.gif_colors),
+        Setting::Language(_) => p.language.clone(),
+    }
+}
+pub(super) fn view(
+    f: &mut Frame,
+    page: Page,
+    p: &Preferences,
+    languages: &[String],
+    initial_vsync: bool,
+) {
+    let r = f.dialog(826., 472.);
+    f.title(Rect::new(r.x + EDGE, r.y + 22., 90., ROW), "设置");
+    for (i, (tab, name)) in [
+        (Page::General, "通用"),
+        (Page::Display, "显示"),
+        (Page::Studio, "照相亭"),
+        (Page::Output, "输出"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        f.button(
+            Rect::new(r.x + 30., r.y + 92. + i as f32 * 58., 170., 46.),
+            name,
+            Msg::Dialog(Modal::Settings(tab)),
+            if tab == page {
+                Tone::Accent
             } else {
-                widgets::BLOCKED
-            };
-            let tapped =
-                widgets::scroll(list, mouse, &mut self.scroll, max, &mut self.content_drag);
-            let _opacity = self.dropdown_transition.scope();
-            super::shadow::surface(
-                dropdown_panel,
-                Color::from_rgba(36, 37, 47, 255),
-                super::shadow::Elevation::Popup,
-            );
-            let mut chosen = None;
-            super::layout::clip(list);
-            for (i, (key, name)) in languages.iter().enumerate() {
-                let row = Rect::new(
-                    list.x,
-                    list.y + i as f32 * row_height - self.scroll,
-                    list.w,
-                    row_height,
-                );
-                if row.y + row.h <= list.y || row.y >= list.y + list.h {
-                    continue;
-                }
-                if row.contains(mouse) {
-                    draw_rectangle(
-                        row.x,
-                        row.y,
-                        row.w,
-                        row.h,
-                        Color::from_rgba(53, 44, 41, 255),
-                    );
-                }
-                label(
-                    name,
-                    row.x + 10.0,
-                    row.y + 21.0,
-                    14,
-                    font,
-                    if *key == character.wardrobe().language {
-                        ORANGE
-                    } else {
-                        WHITE
-                    },
-                );
-                if self.open
-                    && self.dropdown
-                    && tapped
-                    && list.contains(mouse)
-                    && row.contains(mouse)
-                {
-                    chosen = Some((*key).to_owned());
-                }
-            }
-            super::layout::end_clip();
-            if let Some(key) = chosen {
-                super::audio::click();
-                character.set_language(&key);
-                self.dropdown = false;
-            }
+                Tone::Plain
+            },
+        );
+    }
+    let body = Rect::new(r.x + 224., r.y + 76., 566., 305.);
+    let keys: &[Setting] = match page {
+        Page::General => {
+            language_grid(f, body, p, languages);
+            &[]
         }
+        Page::Display => &[Setting::Day, Setting::Vsync],
+        Page::Studio => &VISIBLE,
+        Page::Output => &OUTPUT,
+    };
+    for (i, &key) in keys.iter().enumerate() {
+        f.button(
+            Rect {
+                h: 48.,
+                ..row(body, 16. + i as f32 * 62.)
+            },
+            caption(p, key),
+            Msg::Set(key),
+            Tone::Plain,
+        );
+    }
+    let hint = match page {
+        Page::General => "选择角色和物品名称使用的语言",
+        Page::Display if initial_vsync != p.vsync => "垂直同步已更改，重启应用后生效",
+        Page::Display => "主题立即生效，调整垂直同步后需要重启",
+        Page::Studio => "显示选项同时应用于画面和导出作品",
+        Page::Output => "尺寸为画面长边，导出时保留画布比例",
+    };
+    f.label(
+        Rect::new(r.x + 24., r.bottom() - 68., 580., ROW),
+        hint,
+        BODY,
+        f.palette.text,
+    );
+    f.button(
+        Rect::new(r.right() - 160., r.bottom() - 72., 126., 44.),
+        "Esc   完成",
+        Msg::Back,
+        Tone::Primary,
+    );
+}
+fn language_grid(f: &mut Frame, body: Rect, p: &Preferences, languages: &[String]) {
+    for (i, key) in languages.iter().enumerate() {
+        let name = LANGUAGES
+            .iter()
+            .find(|v| v.0 == key)
+            .map_or(key.as_str(), |v| v.1);
+        let rect = Rect::new(
+            body.x + (i % 2) as f32 * 286.,
+            body.y + (i / 2) as f32 * 50.,
+            270.,
+            42.,
+        );
+        f.button(
+            rect,
+            name,
+            Msg::Set(Setting::Language(i)),
+            selected(key == &p.language),
+        );
     }
 }
-fn label(s: &str, x: f32, y: f32, size: u16, font: &Font, color: Color) {
-    draw_text_ex(
-        s,
-        x,
-        y,
-        TextParams {
-            font: Some(font),
-            font_size: size,
-            color,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unsupported_language_and_output_wrap() {
+        let mut p = Preferences {
+            gif_fps: 50,
             ..Default::default()
-        },
-    );
+        };
+        let old = p.clone();
+        change(&mut p, Setting::Language(3), &[]);
+        assert_eq!(p, old);
+        change(&mut p, Setting::Fps, &[]);
+        assert_eq!(p.gif_fps, 10);
+    }
 }

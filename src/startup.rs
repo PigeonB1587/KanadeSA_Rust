@@ -3,7 +3,11 @@ use crate::{
     assets,
     booth::Booth,
     character::{CHARACTERS, Character},
-    gui::{background::Background, layout, theme, widgets::paint},
+    gui::{
+        layout,
+        lobby::Lobby,
+        render::{Renderer, label},
+    },
 };
 use macroquad::prelude::*;
 use std::{collections::BTreeSet, path::PathBuf, sync::mpsc, thread};
@@ -18,119 +22,58 @@ pub enum Stage {
 }
 
 pub struct Loading {
-    pub background: Background,
+    pub lobby: Lobby,
     bold: Option<Font>,
-    icon: Texture2D,
+    light: bool,
+    pub renderer: Renderer,
 }
 
 impl Loading {
-    pub fn new(light: bool) -> Self {
-        theme::set_theme(light);
-        Self {
-            background: Background::new(),
+    pub fn new(light: bool) -> Result<Self, String> {
+        Ok(Self {
+            light,
+            renderer: Renderer::new()?,
+            lobby: Lobby::new(),
             bold: load_ttf_font_from_bytes(assets::FONT_BOLD).ok(),
-            icon: Texture2D::from_file_with_format(assets::APP_ICON, Some(ImageFormat::Png)),
-        }
+        })
     }
 
     pub async fn frame(&self, stage: Stage) {
-        let (status, active) = match stage {
-            Stage::Fonts => ("Loading fonts", Some(0)),
-            Stage::Character => ("Preparing character", Some(1)),
-            Stage::Scene => ("Opening workspace", Some(2)),
-            Stage::Textures => ("Loading scene textures", Some(2)),
-            Stage::Failed => ("Startup failed. See logs. Press Esc to exit.", None),
+        crate::gui::platform::enforce_size();
+        let status = match stage {
+            Stage::Fonts | Stage::Character | Stage::Scene => "Opening KanadeSA Rust",
+            Stage::Textures => "Opening Photo Booth",
+            Stage::Failed => "Failed to start · R retry / Esc quit",
         };
-        clear_background(theme::surface(Color::from_rgba(24, 24, 32, 255)));
-        self.background.draw();
+        self.lobby.draw();
         layout::begin();
-        let size = layout::size();
-        let w = (size.x - layout::MARGIN * 2.0).clamp(1.0, 360.0);
-        let h = 112.0;
-        let x = ((size.x - w) * 0.5).round();
-        let y = ((size.y - h) * 0.5).round();
-        let pad = (w * 0.08).min(18.0);
-        let inner = w - 2.0 * pad;
-        let edge = Color::new(0.23, 0.235, 0.27, 1.0);
-        paint::draw_swatch(x, y + 3.0, w, h, Color::new(0.0, 0.0, 0.0, 0.14));
-        paint::draw_rectangle(x, y, w, h, edge);
-        paint::draw_rectangle(
-            x + 1.0,
-            y + 1.0,
-            (w - 2.0).max(0.0),
-            h - 2.0,
-            theme::SURFACE,
-        );
-        paint::draw_rectangle(
-            x + 1.0,
-            y + 1.0,
-            (w - 2.0).max(0.0),
-            46.0,
-            Color::new(0.12, 0.125, 0.16, 1.0),
-        );
-        let icon_space = if w >= 180.0 {
-            draw_texture_ex(
-                &self.icon,
-                x + pad,
-                y + 10.0,
-                WHITE,
-                DrawTextureParams {
-                    dest_size: Some(vec2(28.0, 28.0)),
-                    ..Default::default()
-                },
+        let center = layout::size() * 0.5;
+        let width = (layout::size().x - 24.0).clamp(1.0, 320.0);
+        let panel = Rect::new(center.x - width * 0.5, center.y - 94.0, width, 188.0);
+        self.renderer.opening(panel, self.light);
+        self.lobby.draw_fox(center - vec2(0.0, 18.0), 118.0);
+        if let Some(font) = &self.bold {
+            label(
+                font,
+                Rect::new(panel.x, center.y + 40.0, panel.w, 32.0),
+                status,
+                15,
+                if self.light { BLACK } else { WHITE },
             );
-            38.0
-        } else {
-            0.0
-        };
-        self.text(
-            "KanadeSA Rust",
-            x + pad + icon_space,
-            y + 30.0,
-            inner - icon_space,
-            18,
-        );
-        self.text(status, x + pad, y + 73.0, inner, 14);
-        if let Some(active) = active {
-            let gap = (inner * 0.02).min(4.0);
-            let segment = (inner - 2.0 * gap) / 3.0;
-            let accent = theme::icon_color(Color::new(0.925, 0.604, 0.361, 1.0));
-            for i in 0..3 {
-                let left = x + pad + i as f32 * (segment + gap);
-                let bar_y = y + 90.0;
-                paint::draw_rectangle(left, bar_y, segment, 3.0, edge);
-                if i < active {
-                    paint::draw_swatch(left, bar_y, segment, 3.0, accent);
-                } else if i == active {
-                    let span = segment * 0.38;
-                    let phase = ((get_time() * 3.2).cos() as f32 + 1.0) * 0.5;
-                    paint::draw_swatch(left + phase * (segment - span), bar_y, span, 3.0, accent);
-                }
-            }
         }
         set_default_camera();
         next_frame().await;
     }
 
-    fn text(&self, text: &str, x: f32, y: f32, width: f32, size: u16) {
-        let font = self.bold.as_ref();
-        let measured = measure_text(text, font, size, 1.0).width;
-        paint::draw_text_ex(
-            text,
-            x,
-            y,
-            TextParams {
-                font,
-                font_size: size,
-                font_scale: (width / measured.max(1.0)).clamp(0.0, 1.0),
-                color: WHITE,
-                ..Default::default()
-            },
-        );
-    }
-
     async fn receive<T>(&self, receiver: &mpsc::Receiver<T>, stage: Stage) -> Result<T, String> {
+        let start = std::time::Instant::now();
         loop {
+            if matches!(stage, Stage::Textures) && is_quit_requested() {
+                return Err("Closing during scene preparation".into());
+            }
+            if start.elapsed().as_secs() > 120 {
+                return Err("Startup timed out".into());
+            }
             match receiver.try_recv() {
                 Ok(value) => return Ok(value),
                 Err(mpsc::TryRecvError::Empty) => self.frame(stage).await,
@@ -146,6 +89,7 @@ impl Loading {
         thread::Builder::new()
             .name("startup-character".into())
             .spawn(move || {
+                crate::gui::style::warm();
                 let _ = tx.send(Character::load(&CHARACTERS[0]));
             })
             .map_err(|e| e.to_string())?;
@@ -182,7 +126,7 @@ impl Loading {
         let booth = Booth::new(character)?;
         crate::gui::audio::init().await;
         let [regular, multilingual, multilingual_bold] =
-            fonts.try_into().ok().expect("three startup fonts");
+            fonts.try_into().expect("three startup fonts");
         let bold = self
             .bold
             .clone()
@@ -190,7 +134,7 @@ impl Loading {
         Ok((booth, [regular, bold, multilingual, multilingual_bold]))
     }
 
-    pub async fn prepare_scene(&self, booth: &mut Booth) {
+    pub async fn prepare_scene(&self, booth: &mut Booth) -> bool {
         booth.update(0.0);
         let count = booth.active_count();
         let pets = booth.render_options.pets;
@@ -231,9 +175,12 @@ impl Loading {
             })
         {
             tracing::warn!("Cannot start texture worker: {error}");
-            return;
+            return false;
         }
         for _ in 0..total {
+            if is_quit_requested() {
+                return true;
+            }
             let (spine, path, image) = match self.receive(&rx, Stage::Textures).await {
                 Ok(item) => item,
                 Err(error) => {
@@ -252,5 +199,6 @@ impl Loading {
             }
             self.frame(Stage::Textures).await;
         }
+        is_quit_requested()
     }
 }

@@ -257,7 +257,7 @@ impl Catalog {
             e.umbrella = self.umbrellas.first().map(|item| item.inventory_id.clone());
         }
         if e.pet.is_none() {
-            e.pet = self.pets.iter().next().map(|pet| pet.id.clone());
+            e.pet = self.pets.first().map(|pet| pet.id.clone());
         }
         if e.loadout.is_none() {
             e.loadout = Some(LoadoutData {

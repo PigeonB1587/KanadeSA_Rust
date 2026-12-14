@@ -101,14 +101,12 @@ fn preview_framing(
     screen: [f32; 2],
     preview: macroquad::prelude::Rect,
     gui_scale: f32,
-    compact: bool,
 ) -> (Mat4, f32) {
     let center_x = (reference.min_x + reference.max_x) * 0.5;
     let foot = reference.min_y;
     let anchor = crate::gui::layout::preview_origin(
         preview,
         macroquad::prelude::vec2(screen[0] / gui_scale, screen[1] / gui_scale),
-        compact,
     ) * gui_scale;
     let (anchor_x, anchor_y) = (anchor.x, anchor.y);
     let mut scale = screen[1] * 0.42 / (reference.max_y - reference.min_y).max(0.01);
@@ -215,10 +213,9 @@ impl Character {
             .wardrobe
             .equipment_catalog
             .pet(&self.wardrobe.equipment)
+            && self.assets.pet_data.find_skin(&pet.skin).is_none()
         {
-            if self.assets.pet_data.find_skin(&pet.skin).is_none() {
-                return Err(format!("Unknown pet skin {}", pet.skin));
-            }
+            return Err(format!("Unknown pet skin {}", pet.skin));
         }
         self.animation_runtime.configure(
             &mut self.controller,
