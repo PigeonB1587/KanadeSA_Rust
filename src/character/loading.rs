@@ -98,7 +98,6 @@ impl Character {
             controller,
             pet,
             preview_platform: None,
-            preview_scale: None,
             renderer: None,
             bounds,
             animation_names: Arc::new(animation_names),
@@ -141,7 +140,16 @@ impl Character {
         placement: Placement,
         animation: AnimationData,
     ) -> Result<Self, String> {
-        let mut wardrobe = self.wardrobe.fork();
+        self.copy_with_wardrobe(id, placement, animation, self.wardrobe.fork())
+    }
+
+    fn copy_with_wardrobe(
+        &self,
+        id: String,
+        placement: Placement,
+        animation: AnimationData,
+        mut wardrobe: Wardrobe,
+    ) -> Result<Self, String> {
         wardrobe.action = animation.action;
         let mut controller =
             SkeletonController::new(self.assets.data.clone(), self.assets.state.clone())
@@ -152,7 +160,6 @@ impl Character {
             controller,
             pet: Self::new_pet(&self.assets),
             preview_platform: None,
-            preview_scale: None,
             renderer: None,
             bounds: self.bounds,
             animation_names: self.animation_names.clone(),
@@ -211,6 +218,26 @@ impl Character {
         platform.update(0.0, Physics::Update);
         preview.preview_platform = Some(platform);
         Ok(preview)
+    }
+
+    pub(crate) fn lab_preview_copy(&self) -> Result<Self, String> {
+        // The Unity lab previews the animal itself, never the saved loadout.
+        let id = crate::persistence::new_id();
+        let placement = Placement {
+            character_id: id.clone(),
+            ..Placement::default()
+        };
+        let mut animation = AnimationData::preset(Action::Emote);
+        animation.tracks = vec![crate::model::TrackData {
+            token: "menu/lab_idle".into(),
+            ..Default::default()
+        }];
+        let mut wardrobe = self.wardrobe.fork();
+        wardrobe.selected = [0; 5];
+        wardrobe.equipment = Default::default();
+        let mut lab = self.copy_with_wardrobe(id, placement, animation, wardrobe)?;
+        lab.level = 0;
+        Ok(lab)
     }
 
     pub(crate) fn preview_renderables(&mut self) -> Vec<SkeletonCombinedRenderable> {

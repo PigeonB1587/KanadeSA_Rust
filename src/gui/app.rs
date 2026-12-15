@@ -78,13 +78,7 @@ impl App {
         }
     }
     fn frame(&self, b: &Booth, size: Vec2, status: Option<String>) -> Frame {
-        let mut f = Frame::new(size, self.prefs.light);
-        match &self.screen {
-            Screen::Hub => self.hub.view(&mut f, &self.offsets),
-            Screen::Wardrobe(s) => s.view(&mut f, &self.offsets),
-            Screen::Studio => self.studio.view(&mut f, b, &self.prefs, &self.offsets),
-            Screen::Hidden => {}
-        }
+        let mut f = Frame::new(size);
         if let Modal::Settings(page) = self.modal {
             settings::view(
                 &mut f,
@@ -92,13 +86,22 @@ impl App {
                 &self.prefs,
                 &self.languages,
                 self.initial_vsync,
+                &self.offsets,
             );
-        } else if self.modal == Modal::Outfit
-            && let Screen::Wardrobe(style) = &self.screen
-        {
-            style.summary(&mut f);
         } else {
-            dialogs::view(&mut f, b, self.modal, &self.offsets, self.quitting);
+            match &self.screen {
+                Screen::Hub => self.hub.view(&mut f, &self.offsets),
+                Screen::Wardrobe(s) => s.view(&mut f, &self.offsets),
+                Screen::Studio => self.studio.view(&mut f, b, &self.prefs, &self.offsets),
+                Screen::Hidden => {}
+            }
+            if self.modal == Modal::Outfit
+                && let Screen::Wardrobe(style) = &self.screen
+            {
+                style.summary(&mut f);
+            } else {
+                dialogs::view(&mut f, b, self.modal, &self.offsets, self.quitting);
+            }
         }
         if let Some(text) = status {
             let r = f.dialog(368., 122.);
@@ -137,6 +140,7 @@ impl App {
         match &mut self.screen {
             Screen::Studio | Screen::Hidden => b.update(dt),
             Screen::Wardrobe(s) => {
+                s.set_language(&b.language);
                 if let Err(e) = s.tick(dt) {
                     self.screen = Screen::Studio;
                     return Err(e);
@@ -220,7 +224,7 @@ impl App {
     }
     fn drag(&mut self, b: &mut Booth, f: &Frame) {
         let pos = layout::mouse();
-        let canvas = self.studio.canvas(f.size);
+        let canvas = Studio::live_canvas(f.size);
         if !is_mouse_button_down(MouseButton::Left) {
             self.studio.drag = Drag::Idle;
             return;
@@ -245,7 +249,6 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
     }
     let mut last_error = None;
     loop {
-        ui.window.enforce();
         let was_blocked = app.input.active() || app.job.busy();
         app.interrupt();
         if let Err(e) = app.tick(&mut booth) {
@@ -261,13 +264,8 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
         }
         app.offsets.tick(get_frame_time());
         let mut f = app.frame(&booth, layout::size(), app.job.status());
-        app.motion.navigate(
-            &mut f,
-            &app.studio,
-            app.modal,
-            &app.screen,
-            get_frame_time(),
-        );
+        app.motion
+            .navigate(&mut f, &app.studio, &app.screen, get_frame_time());
         app.motion.update(&mut f, get_frame_time());
         feedback::pointer(&mut f, &app.screen, layout::mouse());
         notifications::append(&mut f);

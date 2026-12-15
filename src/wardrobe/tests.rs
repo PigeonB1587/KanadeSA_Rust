@@ -2,6 +2,36 @@ use super::*;
 use rusty_spine::{AnimationStateData, SkeletonBinary};
 
 #[test]
+fn item_descriptions_follow_the_selected_language_and_fall_back_cleanly() {
+    let mut languages: Translations = serde_json::from_str(crate::assets::LANGUAGES).unwrap();
+    let mut descriptions = Translations::new();
+    descriptions.insert(
+        "EVENT ITEM".into(),
+        languages.remove("ItemDescrip.EVENT ITEM").unwrap(),
+    );
+    descriptions
+        .get_mut("EVENT ITEM")
+        .unwrap()
+        .insert("blank".into(), "  ".into());
+    for (language, expected) in [
+        ("schinese", "活动物品"),
+        ("tchinese", "活動物品"),
+        ("japanese", "イベントアイテム"),
+        ("blank", "EVENT ITEM"),
+    ] {
+        assert_eq!(
+            localized_description(&descriptions, language, "EVENT ITEM"),
+            expected
+        );
+    }
+    assert_eq!(
+        localized_description(&descriptions, "schinese", "Unlisted description"),
+        "Unlisted description"
+    );
+    assert_eq!(localized_description(&descriptions, "schinese", " "), "");
+}
+
+#[test]
 fn front_sleeves_retain_their_own_deform_timeline() {
     let atlas = Arc::new(Atlas::new_from_file(crate::assets::CHARACTER_ATLAS).unwrap());
     let data = Arc::new(

@@ -85,21 +85,10 @@ fn fonts(font: &Font, bold: &Font) -> Result<[Font; 4], String> {
         load(crate::assets::FONT_MULTILINGUAL_BOLD)?,
     ])
 }
-pub(crate) async fn studio_shot(
-    b: &mut Booth,
-    font: &Font,
-    bold: &Font,
-    light: bool,
-) -> Result<(), String> {
+pub(crate) async fn studio_shot(b: &mut Booth, font: &Font, bold: &Font) -> Result<(), String> {
     let fonts = fonts(font, bold)?;
-    let mut ui = Loading::new(light)?;
-    let mut app = App::new(
-        b,
-        Preferences {
-            light,
-            ..Default::default()
-        },
-    );
+    let mut ui = Loading::new()?;
+    let mut app = App::new(b, Preferences::default());
     app.screen = Screen::Studio;
     for _ in 0..8 {
         next_frame().await;
@@ -115,7 +104,7 @@ pub(crate) async fn verify(
     bold: &Font,
 ) -> Result<(), String> {
     let fonts = fonts(font, bold)?;
-    let mut ui = Loading::new(false)?;
+    let mut ui = Loading::new()?;
     let mut app = App::new(b, Preferences::default());
     app.hub.load(crate::project::list()?, None);
     for (width, height) in [(1280, 720), (1366, 768), (1500, 720)] {
@@ -136,15 +125,23 @@ pub(crate) async fn verify(
             ("backgrounds", Modal::Closed),
             ("portrait", Modal::Closed),
             ("settings", Modal::Settings(Page::General)),
+            ("settings-scroll", Modal::Settings(Page::General)),
             ("settings-display", Modal::Settings(Page::Display)),
+            ("settings-studio", Modal::Settings(Page::Studio)),
+            ("settings-output", Modal::Settings(Page::Output)),
             ("picker-weapons", Modal::Equipment),
             ("picker-emotes", Modal::Emote),
             ("preview-umbrella", Modal::Closed),
             ("preview-gem", Modal::Closed),
             ("preview-hats", Modal::Closed),
+            ("preview-other", Modal::Closed),
             ("preview-summary", Modal::Outfit),
         ] {
             app.modal = modal;
+            app.offsets.set(
+                List::Settings,
+                if name == "settings-scroll" { 113 } else { 0 },
+            );
             app.screen = Screen::Studio;
             app.studio.mode = match name {
                 "portrait" => Mode::Capture,
@@ -167,24 +164,37 @@ pub(crate) async fn verify(
                 b.draw_preview()?;
                 app.update(b, Msg::Dress, 0.)?;
             }
-            for step in 0..if name == "preview-hats" { 56 } else { 36 } {
+            for step in 0..if name == "preview-hats" { 76 } else { 36 } {
                 next_frame().await;
+                if name == "preview-other" && step == 8 {
+                    let frame = app.frame(b, layout::size(), None);
+                    let other = frame
+                        .hits
+                        .iter()
+                        .rev()
+                        .find(|h| matches!(h.msg, Msg::Group(_)))
+                        .ok_or("Missing wardrobe group")?
+                        .msg;
+                    app.update(b, other, 0.)?;
+                }
+                if name == "preview-other" && step == 3 {
+                    app.update(b, Msg::Room(false), 0.)?;
+                }
                 if let Screen::Wardrobe(s) = &mut app.screen {
                     s.tick(0.04)?;
                     if step == 8 && name == "preview-hats" {
                         s.edit(b, Msg::Category(4), &mut app.offsets)?;
                         app.offsets.set(List::Items, 43);
                     }
-                    if name == "preview-hats" && matches!(step, 36 | 46) {
+                    if name == "preview-hats" && matches!(step, 36 | 56) {
                         s.edit(b, Msg::Room(step == 36), &mut app.offsets)?;
-                        if step == 46 {
+                        if step == 56 {
                             app.offsets.set(List::Items, 43);
                         }
                     }
                 }
                 let mut f = app.frame(b, layout::size(), None);
-                app.motion
-                    .navigate(&mut f, &app.studio, app.modal, &app.screen, 0.04);
+                app.motion.navigate(&mut f, &app.studio, &app.screen, 0.04);
                 app.motion.update(&mut f, 0.04);
                 if name == "preview-hats" && step == 34 {
                     let pos = f
@@ -197,10 +207,10 @@ pub(crate) async fn verify(
                     feedback::pointer(&mut f, &app.screen, pos);
                 }
                 app.render(b, &mut ui, &f, fonts.each_ref())?;
-                if name == "preview-hats" && matches!(step, 12 | 34 | 40) {
+                if name == "preview-hats" && matches!(step, 10 | 34 | 38) {
                     let shot = match step {
-                        12 => "slide",
-                        40 => "reverse",
+                        10 => "slide",
+                        38 => "reverse",
                         _ => "hover",
                     };
                     crate::verification::screen(directory, &format!("{shot}-{width}x{height}"))?;

@@ -2,27 +2,20 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Motion {
-    page: Option<(Mode, Section, Modal, Option<usize>, bool)>,
+    page: Option<(Mode, Section, Option<usize>, bool)>,
     rooms: [Vec<(Rect, Paint)>; 2],
+    room_size: Option<Vec2>,
     elapsed: f32,
     last: Vec<(Rect, Paint)>,
     level: f32,
     closing: bool,
 }
 impl Motion {
-    pub fn navigate(
-        &mut self,
-        f: &mut Frame,
-        studio: &Studio,
-        modal: Modal,
-        screen: &Screen,
-        dt: f32,
-    ) {
+    pub fn navigate(&mut self, f: &mut Frame, studio: &Studio, screen: &Screen, dt: f32) {
         let tab = f.inventory.map(|i| i.0);
         let page = (
             studio.mode,
             studio.section,
-            modal,
             tab,
             matches!(screen, Screen::Hub),
         );
@@ -32,27 +25,23 @@ impl Motion {
         }
         self.elapsed += dt.min(0.05);
         if let (Some((id, start, end)), Screen::Wardrobe(style)) = (f.inventory, screen) {
+            if self.room_size != Some(f.size) {
+                self.rooms.iter_mut().for_each(Vec::clear);
+                self.room_size = Some(f.size);
+            }
             let room = usize::from(id != 0);
             self.rooms[room].clear();
             self.rooms[room].extend_from_slice(&f.paint[start..end]);
             let previous = &self.rooms[1 - room];
-            let offset = style.lab() - if id == 0 { 1. } else { 0. };
-            if offset != 0. {
-                let incoming = 1. - offset.abs();
-                let span = layout::regions(f.size).0.x;
-                slide(&mut f.paint[start..end], offset * span, 1.);
-                let n = f.paint.len();
-                f.paint.extend_from_slice(previous);
-                slide(&mut f.paint[n..], -offset.signum() * incoming * span, 1.);
-                f.paint[start..].rotate_right(previous.len());
-                f.paint
-                    .insert(start, (Rect::default(), Paint::Viewport(true)));
-                f.paint.insert(
-                    end + previous.len() + 1,
-                    (Rect::default(), Paint::Viewport(false)),
-                );
+            let incoming = if id == 0 {
+                style.lab()
+            } else {
+                1. - style.lab()
+            };
+            if incoming < 1. {
+                fade_rooms(&mut f.paint, start..end, previous, incoming);
                 if f.modal {
-                    f.overlay += previous.len() + 2;
+                    f.overlay += previous.len();
                 } else {
                     f.hits.retain(|h| matches!(h.msg, Msg::Back | Msg::Room(_)));
                     f.scroll.clear();
@@ -61,37 +50,36 @@ impl Motion {
             }
         } else {
             self.rooms.iter_mut().for_each(Vec::clear);
+            self.room_size = None;
         }
-        if self.elapsed >= CLOSED {
+        if f.modal || self.elapsed >= CLOSED {
             return;
         }
-        let start = if f.modal && matches!(modal, Modal::Settings(_)) {
-            f.overlay + 1
-        } else if f.modal {
-            return;
-        } else if let Some((_, start, _)) = f.inventory {
-            start
+        let (start, end) = f
+            .inventory
+            .map_or((0, f.paint.len()), |(_, start, end)| (start, end));
+        let alpha = 1. - (1. - self.elapsed / CLOSED).powi(3);
+        let dy = if tab.is_some() {
+            0.
         } else {
-            0
+            24. * (1. - alpha)
         };
-        let dx = 18. * (1. - self.elapsed / CLOSED).powi(3);
-        slide(&mut f.paint[start..], dx, 1.);
+        slide(&mut f.paint[start..end], vec2(0., dy), alpha);
         for h in &mut f.hits {
             if tab.is_none()
-                || f.modal
                 || !matches!(
                     h.msg,
                     Msg::Room(_) | Msg::Group(_) | Msg::Back | Msg::Dialog(_)
                 )
             {
-                h.translate(vec2(dx, 0.));
+                h.translate(vec2(0., dy));
             }
         }
         for s in &mut f.scroll {
-            s.area.x += dx;
+            s.area.y += dy;
         }
         for r in &mut f.panels {
-            r.x += dx;
+            r.y += dy;
         }
     }
     pub fn closing(&self) -> bool {
@@ -135,7 +123,7 @@ impl Motion {
                 r.y += dy;
             }
             match paint {
-                Paint::Clip(..) | Paint::EndClip | Paint::Viewport(_) => {}
+                Paint::Clip(..) | Paint::EndClip => {}
                 Paint::Shape(_, color)
                 | Paint::Image(_, color, ..)
                 | Paint::Solid(color)
@@ -144,9 +132,27 @@ impl Motion {
         }
     }
 }
-fn slide(paint: &mut [(Rect, Paint)], dx: f32, alpha: f32) {
+fn fade_rooms(
+    paint: &mut Vec<(Rect, Paint)>,
+    incoming_range: std::ops::Range<usize>,
+    outgoing: &[(Rect, Paint)],
+    incoming: f32,
+) {
+    let start = incoming_range.start;
+    slide(&mut paint[incoming_range], Vec2::ZERO, incoming);
+    paint.splice(start..start, outgoing.iter().cloned());
+    slide(
+        &mut paint[start..start + outgoing.len()],
+        Vec2::ZERO,
+        1. - incoming,
+    );
+}
+fn slide(paint: &mut [(Rect, Paint)], delta: Vec2, alpha: f32) {
     for (r, p) in paint {
-        r.x += dx;
+        if !matches!(p, Paint::Solid(_)) {
+            r.x += delta.x;
+            r.y += delta.y;
+        }
         match p {
             Paint::Shape(_, c)
             | Paint::Image(_, c, ..)
@@ -165,6 +171,9 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2) {
     {
         let r = h.rect;
         if let (Screen::Wardrobe(style), Msg::Item(i)) = (screen, h.msg) {
+            if let Some(range) = f.item_info.take() {
+                f.paint.drain(range);
+            }
             style.info(f, i);
             f.shape(r, Shape::Outline, WHITE);
             return;
@@ -194,17 +203,31 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2) {
 mod tests {
     use super::*;
     #[test]
+    fn room_fade_preserves_both_layouts_and_modal_paint_order() {
+        let old = Rect::new(2., 4., 6., 8.);
+        let new = Rect::new(8., 6., 4., 2.);
+        let mut paint = vec![(new, Paint::Solid(WHITE)), (new, Paint::Solid(WHITE))];
+        fade_rooms(&mut paint, 0..1, &[(old, Paint::Solid(WHITE))], 0.25);
+        assert_eq!(
+            paint.iter().map(|(r, _)| *r).collect::<Vec<_>>(),
+            [old, new, new]
+        );
+        for ((_, command), alpha) in paint.iter().zip([0.75, 0.25, 1.]) {
+            assert!(matches!(command, Paint::Solid(color) if color.a == alpha));
+        }
+    }
+    #[test]
     fn closing_traps_clicks_and_reopening_reverses_fade() {
         let mut motion = Motion::default();
-        let mut f = Frame::new(MIN, false);
+        let mut f = Frame::new(MIN);
         f.dialog(400., 320.);
         motion.update(&mut f, 0.05);
         let initial = motion.level;
-        let mut base = Frame::new(MIN, false);
+        let mut base = Frame::new(MIN);
         base.hit(Rect::default(), Msg::Save);
         motion.update(&mut base, 0.02);
         assert!(motion.closing() && base.hits.is_empty() && motion.level < initial);
-        let mut reopened = Frame::new(MIN, false);
+        let mut reopened = Frame::new(MIN);
         reopened.dialog(400., 320.);
         motion.update(&mut reopened, 0.02);
         assert!(!motion.closing());

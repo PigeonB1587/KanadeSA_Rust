@@ -175,12 +175,10 @@ pub async fn recorder(
         return Err("Zero-speed track accepted".into());
     }
     booth.characters[0].restore(&original, placement)?;
-    // Theme affects GUI only: the exact same scene pixels must survive switching.
-    let dark = booth.capture_pixels(320, 180)?;
-    gui::app::studio_shot(booth, font, bold, true).await?;
-    let light = booth.capture_pixels(320, 180)?;
-    if dark != light {
-        return Err("GUI theme recolored the scene capture".into());
+    let before = booth.capture_pixels(320, 180)?;
+    gui::app::studio_shot(booth, font, bold).await?;
+    if before != booth.capture_pixels(320, 180)? {
+        return Err("GUI changed the scene capture".into());
     }
     let pet_category = booth.characters[0]
         .wardrobe()
@@ -219,16 +217,9 @@ pub async fn recorder(
         }
     }
     booth.render_options = crate::booth::RenderOptions::default();
-    for theme in [false, true] {
-        gui::app::studio_shot(booth, font, bold, theme).await?;
-        get_screen_data().export_png(
-            directory
-                .join(if theme { "gui-day.png" } else { "gui-dark.png" })
-                .to_str()
-                .unwrap(),
-        );
-        next_frame().await;
-    }
+    gui::app::studio_shot(booth, font, bold).await?;
+    get_screen_data().export_png(directory.join("gui-dark.png").to_str().unwrap());
+    next_frame().await;
     std::fs::write(
         directory.join("recordings.json"),
         serde_json::to_vec(&results).unwrap(),

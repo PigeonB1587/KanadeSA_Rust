@@ -93,55 +93,12 @@ impl Bounds {
     }
 }
 
-/// Start at 42% of window height and shrink to fit character/pet content.
-/// The decorative spring platform is excluded from framing bounds.
-fn preview_framing(
-    reference: Bounds,
-    content: Bounds,
-    screen: [f32; 2],
-    preview: macroquad::prelude::Rect,
-    gui_scale: f32,
-) -> (Mat4, f32) {
-    let center_x = (reference.min_x + reference.max_x) * 0.5;
-    let foot = reference.min_y;
-    let anchor = crate::gui::layout::preview_origin(
-        preview,
-        macroquad::prelude::vec2(screen[0] / gui_scale, screen[1] / gui_scale),
-    ) * gui_scale;
-    let (anchor_x, anchor_y) = (anchor.x, anchor.y);
-    let mut scale = screen[1] * 0.42 / (reference.max_y - reference.min_y).max(0.01);
-    for (space, extent) in [
-        (preview.w * gui_scale * 0.40, center_x - content.min_x),
-        (preview.w * gui_scale * 0.40, content.max_x - center_x),
-        (
-            anchor_y - (preview.y + preview.h * 0.05) * gui_scale,
-            content.max_y - foot,
-        ),
-        (
-            (preview.y + preview.h * 0.95) * gui_scale - anchor_y,
-            foot - content.min_y,
-        ),
-    ] {
-        if extent > 0.0 {
-            scale = scale.min(space.max(0.0) / extent);
-        }
-    }
-    let framing = Mat4::from_translation(Vec3::new(
-        anchor_x - screen[0] * 0.5,
-        screen[1] * 0.5 - anchor_y,
-        0.0,
-    )) * Mat4::from_scale(Vec3::splat(scale))
-        * Mat4::from_translation(Vec3::new(-center_x, -foot, 0.0));
-    (framing, scale)
-}
-
 /// A loaded, animating Spine character.
 pub struct Character {
     config: &'static CharacterConfig,
     controller: SkeletonController,
     pet: SkeletonController,
     preview_platform: Option<SkeletonController>,
-    preview_scale: Option<f32>,
     renderer: Option<SpineRenderer>,
     bounds: Bounds,
     animation_names: Arc<Vec<String>>,

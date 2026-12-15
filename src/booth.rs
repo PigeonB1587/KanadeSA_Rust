@@ -94,7 +94,7 @@ pub fn perspective(background: &Background, y: f32) -> f32 {
 }
 /// Rectangle in a top-left pixel canvas from Unity's bottom-left sprite pivot.
 pub fn sprite_rect(meta: &SpriteMeta, position: [f32; 2], scale: [f32; 2], size: Vec2) -> Rect {
-    let pixels = size.y / (2.0 * camera_half_height(size));
+    let pixels = canvas_pixels_per_unit(size);
     let width = meta.size[0] as f32 / meta.pixels_per_unit * scale[0].abs() * pixels;
     let height = meta.size[1] as f32 / meta.pixels_per_unit * scale[1].abs() * pixels;
     Rect::new(
@@ -108,15 +108,18 @@ pub fn sprite_rect(meta: &SpriteMeta, position: [f32; 2], scale: [f32; 2], size:
 fn camera_half_height(size: Vec2) -> f32 {
     5.0 * ((16.0 / 9.0) / (size.x / size.y)).min(1.0)
 }
+pub(crate) fn canvas_pixels_per_unit(size: Vec2) -> f32 {
+    size.y / (2.0 * camera_half_height(size))
+}
 pub fn world_to_canvas(position: [f32; 2], size: Vec2) -> Vec2 {
-    let pixels = size.y / (2.0 * camera_half_height(size));
+    let pixels = canvas_pixels_per_unit(size);
     vec2(
         size.x * 0.5 + position[0] * pixels,
         size.y * 0.5 - position[1] * pixels,
     )
 }
 pub fn canvas_to_world(point: Vec2, size: Vec2) -> [f32; 2] {
-    let units = 2.0 * camera_half_height(size) / size.y;
+    let units = canvas_pixels_per_unit(size).recip();
     [
         (point.x - size.x * 0.5) * units,
         (size.y * 0.5 - point.y) * units,
@@ -220,21 +223,24 @@ impl Booth {
             self.load_sprite(&path)?;
         }
         let sprite = self.sprites.get(&path);
-        let gem = self.characters[index].draw(sprite.map(|(_, meta)| meta));
+        let camera =
+            crate::gui::layout::PreviewCamera::new(vec2(screen_width(), screen_height()), 0.);
+        let gem = self.characters[index].draw_in_room(sprite.map(|(_, meta)| meta), camera, false);
         Self::draw_preview_gem(gem, sprite);
         Ok(())
     }
     pub fn draw_preview_entity(
         &mut self,
         character: &mut Character,
-        opacity: f32,
+        camera: crate::gui::layout::PreviewCamera,
+        lab: bool,
     ) -> Result<(), String> {
         let path = format!("booth/gems/gem_{}.png", (character.level / 10).min(99));
         if character.gem(1.0).is_some() {
             self.load_sprite(&path)?;
         }
         let sprite = self.sprites.get(&path);
-        let gem = character.draw_faded(sprite.map(|(_, meta)| meta), opacity);
+        let gem = character.draw_in_room(sprite.map(|(_, meta)| meta), camera, lab);
         Self::draw_preview_gem(gem, sprite);
         Ok(())
     }

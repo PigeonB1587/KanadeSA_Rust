@@ -148,8 +148,7 @@ impl Booth {
                 let scale = perspective(bg, p.position[1]) * 0.9 * p.scale;
                 let center = world_to_canvas(p.position, size);
                 if let Some((texture, _)) = self.sprites.get("booth/shadow.png") {
-                    let extent =
-                        vec2(2.59, 0.62) * scale * size.y / (2.0 * camera_half_height(size));
+                    let extent = vec2(2.59, 0.62) * scale * canvas_pixels_per_unit(size);
                     draw_texture_ex(
                         texture,
                         center.x - extent.x * 0.5,

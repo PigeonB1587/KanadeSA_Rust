@@ -17,26 +17,31 @@ pub(crate) struct Renderer {
     pub(super) cache: Cache,
 }
 impl Renderer {
-    pub(super) fn wardrobe(&self, lab: f32) {
-        for (key, shift) in [
-            ("assets/ui/studio/UndergroundBGLab.png", lab - 1.),
-            ("assets/ui/studio/UndergroundBGCustomize.png", lab),
+    pub(super) fn wardrobe(&self, camera: layout::PreviewCamera) {
+        for (key, lab) in [
+            ("assets/ui/studio/UndergroundBGLab.png", true),
+            ("assets/ui/studio/UndergroundBGCustomize.png", false),
         ] {
-            if shift.abs() >= 1. {
+            let room = camera.room(lab);
+            let Some(visible) = camera.visible_room(lab) else {
                 continue;
-            }
+            };
             if let Some(tex) = self.cache.get(key) {
-                let screen = vec2(screen_width(), screen_height());
-                let s = vec2(tex.width(), tex.height());
-                let size = s * (screen.x / s.x).max(screen.y / s.y);
-                let p = (screen - size) * 0.5;
+                let sx = tex.width() / room.w;
+                let sy = tex.height() / room.h;
                 draw_texture_ex(
                     tex,
-                    p.x + shift * size.x,
-                    p.y,
+                    visible.x,
+                    visible.y,
                     WHITE,
                     DrawTextureParams {
-                        dest_size: Some(size),
+                        dest_size: Some(visible.size()),
+                        source: Some(Rect::new(
+                            (visible.x - room.x) * sx,
+                            (visible.y - room.y) * sy,
+                            visible.w * sx,
+                            visible.h * sy,
+                        )),
                         ..Default::default()
                     },
                 );
@@ -71,7 +76,7 @@ impl Renderer {
             )
             .map_err(|e| e.to_string())
         };
-        let blur = material(FRAG, vec![UniformDesc::new("Step", UniformType::Float2)])?;
+        let blur = material(FRAG, vec![UniformDesc::new("Step", UniformType::Float3)])?;
         let clip = material(
             CLIP,
             vec![
@@ -92,14 +97,17 @@ impl Renderer {
             cache: Cache::new().map_err(|e| e.to_string())?,
         })
     }
-    pub(crate) fn opening(&self, r: Rect, light: bool) {
-        self.shape(r, Shape::Panel, Palette::new(light).panel);
+    pub(crate) fn opening(&self, r: Rect) {
+        self.shape(r, Shape::Panel, Palette::new().panel);
     }
     fn shape(&self, r: Rect, s: Shape, c: Color) {
         if r.w <= 0. || r.h <= 0. {
             return;
         }
-        let mask = if s == Shape::Card { Shape::Panel } else { s };
+        let mask = match s {
+            Shape::Card | Shape::Settings => Shape::Panel,
+            _ => s,
+        };
         let tex = &self.masks[mask as usize];
         let (_, border, corner) = s.slice();
         let k = corner.min(r.w * 0.5).min(r.h * 0.5);
@@ -107,10 +115,12 @@ impl Renderer {
         let y = [r.y, r.y + k, r.bottom() - k, r.bottom()];
         let u = [0., border, tex.width() - border, tex.width()];
         let v = [0., border, tex.height() - border, tex.height()];
-        if matches!(s, Shape::Booth | Shape::Panel) {
+        let blurred = matches!(s, Shape::Booth | Shape::Panel | Shape::Settings);
+        if blurred {
             let size = layout::size();
+            let radius = if s == Shape::Settings { 4. } else { 3. };
             self.blur
-                .set_uniform("Step", vec2(3. / size.x, 3. / size.y));
+                .set_uniform("Step", vec3(1. / size.x, 1. / size.y, radius));
             gl_use_material(&self.blur);
         }
         for j in 0..3 {
@@ -129,7 +139,7 @@ impl Renderer {
                 );
             }
         }
-        if matches!(s, Shape::Booth | Shape::Panel) {
+        if blurred {
             gl_use_default_material();
         }
     }
@@ -138,22 +148,6 @@ impl Renderer {
         let mut clipped = false;
         for &(r, ref p) in &f.paint {
             match p {
-                Paint::Viewport(true) => {
-                    let width = layout::regions(f.size).0.x;
-                    let dpi = screen_dpi_scale();
-                    set_camera(&Camera2D {
-                        target: vec2(width, f.size.y) * 0.5,
-                        zoom: vec2(2. / width, 2. / f.size.y),
-                        viewport: Some((
-                            0,
-                            0,
-                            (width / f.size.x * screen_width() * dpi).round() as i32,
-                            (screen_height() * dpi).round() as i32,
-                        )),
-                        ..Default::default()
-                    });
-                }
-                Paint::Viewport(false) => layout::begin(),
                 Paint::Clip(horizontal, start, end) => {
                     clipped = true;
                     self.clip.set_uniform("Rounded", Vec3::ZERO);
@@ -271,16 +265,16 @@ void main(){logical=position.xy;gl_Position=Projection*Model*vec4(position,1.);p
 const FRAG: &str = r#"#version 100
 precision mediump float;
 uniform sampler2D Texture, _ScreenTexture;
-uniform vec2 Step;
+uniform vec3 Step;
 varying mediump vec2 uv, logical;
 varying lowp vec4 tint;
 void main(){
  float a=texture2D(Texture,uv).a;
- vec2 pos=logical*Step/3.;
+ vec2 pos=logical*Step.xy;
  pos.y=1.-pos.y;
  if(a==0.) discard;
  vec3 sum=vec3(0.);
- for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++)sum+=texture2D(_ScreenTexture,pos+Step*vec2(float(x),float(y))).rgb;
+ for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++)sum+=texture2D(_ScreenTexture,pos+Step.xy*Step.z*vec2(float(x),float(y))).rgb;
  gl_FragColor=vec4(mix(sum/25.,tint.rgb,tint.a),a*min(tint.a*1.5,1.));
 }
 "#;

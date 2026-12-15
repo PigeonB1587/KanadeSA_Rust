@@ -1,4 +1,4 @@
-//! The preview owns an independent animated copy for the entire try-on session.
+//! Each Preview room owns its own character and playback state.
 use super::{design::*, frame::*, layout, message::*};
 use crate::{assets, booth::Booth, character::Character, spine_renderer};
 use macroquad::prelude::*;
@@ -23,8 +23,11 @@ struct PreviewTextures {
 }
 
 impl PreviewTextures {
-    fn start(mannequin: &mut Character) -> Result<Option<Self>, String> {
-        let parts = mannequin.preview_renderables();
+    fn start(characters: [&mut Character; 2]) -> Result<Option<Self>, String> {
+        let parts: Vec<_> = characters
+            .into_iter()
+            .flat_map(Character::preview_renderables)
+            .collect();
         let mut paths = BTreeSet::new();
         // The session keeps the mannequin and its atlas pages alive. Only paths
         // and CPU images cross threads, never Spine pointers or GPU resources.
@@ -81,8 +84,10 @@ impl PreviewTextures {
 pub(super) struct Style {
     source: String,
     mannequin: Character,
+    lab_animal: Character,
     textures: Option<PreviewTextures>,
-    lab_phase: f32,
+    room_from: f32,
+    room_elapsed: f32,
     tab: usize,
     last_outfit_tab: usize,
     pub search: String,
@@ -93,13 +98,16 @@ pub(super) struct Style {
 impl Style {
     pub fn new(source: &Character) -> Result<Self, String> {
         let mut mannequin = source.preview_copy()?;
-        let textures = PreviewTextures::start(&mut mannequin)?;
+        let mut lab_animal = source.lab_preview_copy()?;
+        let textures = PreviewTextures::start([&mut mannequin, &mut lab_animal])?;
         let (items, total, current) = catalog::filter(mannequin.wardrobe(), 0, "");
         Ok(Self {
             source: source.id.clone(),
             mannequin,
+            lab_animal,
             textures,
-            lab_phase: 1.,
+            room_from: 1.,
+            room_elapsed: 0.,
             tab: 0,
             last_outfit_tab: 1,
             search: String::new(),
@@ -109,26 +117,34 @@ impl Style {
         })
     }
     pub fn lab(&self) -> f32 {
-        let t = self.lab_phase;
-        t * t * (3. - 2. * t)
+        let target = if self.tab == 0 { 1. } else { 0. };
+        let t = self.room_elapsed / 0.65;
+        if t >= 1. {
+            target
+        } else {
+            target + (self.room_from - target) * (-10. * t).exp2()
+        }
     }
     pub fn tick(&mut self, dt: f32) -> Result<(), String> {
-        let target = if self.tab == 0 { 1. } else { 0. };
-        let step = dt / 0.32;
-        self.lab_phase += (target - self.lab_phase).clamp(-step, step);
+        self.room_elapsed = (self.room_elapsed + dt).min(0.65);
         if let Some(t) = &mut self.textures {
             if t.upload_next()? {
                 self.textures = None;
             }
         } else {
             self.mannequin.update(dt);
+            self.lab_animal.update(dt);
         }
         Ok(())
     }
-    pub fn render(&mut self, b: &mut Booth) -> Result<(), String> {
+    pub fn render(&mut self, b: &mut Booth, camera: layout::PreviewCamera) -> Result<(), String> {
         if self.textures.is_none() {
-            set_default_camera();
-            b.draw_preview_entity(&mut self.mannequin, 1.)?;
+            for (character, lab) in [(&mut self.mannequin, false), (&mut self.lab_animal, true)] {
+                if camera.visible_room(lab).is_some() {
+                    set_default_camera();
+                    b.draw_preview_entity(character, camera, lab)?;
+                }
+            }
         }
         Ok(())
     }
@@ -137,6 +153,13 @@ impl Style {
         (self.items, self.total, self.current) =
             catalog::filter(self.mannequin.wardrobe(), self.tab, &self.search);
     }
+    pub fn set_language(&mut self, language: &str) {
+        if self.mannequin.wardrobe().language != language {
+            self.mannequin.set_language(language);
+            self.lab_animal.set_language(language);
+            self.find(self.search.clone());
+        }
+    }
     fn category(&mut self, i: usize, offsets: &mut Offsets) -> Result<(), String> {
         if i >= 6 + self.mannequin.wardrobe().equipment_catalog.categories.len() {
             return Ok(());
@@ -144,13 +167,17 @@ impl Style {
         if self.group(i) != self.group(self.tab) {
             offsets.set(List::Categories, 0);
         }
+        if (i == 0) != (self.tab == 0) {
+            self.room_from = self.lab();
+            self.room_elapsed = 0.;
+        }
         self.tab = i;
         if i != 0 {
             self.last_outfit_tab = i;
         }
         if i >= 6 {
             self.mannequin.preview_category(i - 6);
-            self.textures = PreviewTextures::start(&mut self.mannequin)?;
+            self.textures = PreviewTextures::start([&mut self.mannequin, &mut self.lab_animal])?;
         } else if i > 0 {
             self.mannequin.select_wardrobe_category(i - 1);
         }
@@ -194,9 +221,9 @@ impl Style {
                 return self.category(next, offsets);
             }
             Msg::Cycle(n) => c.cycle_outfit(n),
-            Msg::Pose(n) => {
+            Msg::Pose(n) if self.tab != 0 => {
                 c.cycle_animation(n);
-                self.textures = PreviewTextures::start(c)?;
+                self.textures = PreviewTextures::start([c, &mut self.lab_animal])?;
                 return Ok(());
             }
             _ => return Ok(()),
@@ -206,7 +233,10 @@ impl Style {
             .filter(|t| t.id == self.source)
             .ok_or("预览人物已不存在")?;
         target.apply_preview(c)?;
-        self.textures = PreviewTextures::start(c)?;
+        if self.lab_animal.wardrobe().current_character != c.wardrobe().current_character {
+            self.lab_animal.choose(None, c.wardrobe().current_character);
+        }
+        self.textures = PreviewTextures::start([c, &mut self.lab_animal])?;
         self.find(self.search.clone());
         Ok(())
     }

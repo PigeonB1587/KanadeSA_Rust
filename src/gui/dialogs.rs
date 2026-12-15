@@ -125,14 +125,11 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
                 108.,
                 102.,
             );
+            let active = w.equipment.weapon.as_ref() == Some(&e.id);
             f.shape(
                 tile,
                 Shape::Button,
-                if w.equipment.weapon.as_ref() == Some(&e.id) {
-                    MINT
-                } else {
-                    f.palette.control
-                },
+                if active { SELECTION } else { f.palette.control },
             );
             f.image(Rect { h: 72., ..tile }, format!("@{}", e.icon));
             f.label(
@@ -143,7 +140,7 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
                 },
                 w.display_name(&e.id),
                 SMALL,
-                f.palette.text,
+                if active { ON_SELECTION } else { f.palette.text },
             );
             f.hit(tile, Msg::Gear(i));
         }

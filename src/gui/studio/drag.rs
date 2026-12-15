@@ -1,5 +1,5 @@
 use crate::{
-    booth::{Booth, canvas_to_world, perspective, world_to_canvas},
+    booth::{Booth, canvas_pixels_per_unit, canvas_to_world, perspective, world_to_canvas},
     model::ReferenceFrame,
 };
 use macroquad::prelude::*;
@@ -13,6 +13,7 @@ pub(crate) enum Drag {
 impl Drag {
     pub(crate) fn begin(b: &mut Booth, canvas: Rect, mouse: Vec2) -> Self {
         let size = vec2(canvas.w, canvas.h);
+        let pixels = canvas_pixels_per_unit(size);
         let point = mouse - vec2(canvas.x, canvas.y);
         let world = Vec2::from(canvas_to_world(point, size));
         let bg = &b.backgrounds[b.background];
@@ -35,7 +36,7 @@ impl Drag {
                     continue;
                 }
                 let at = world_to_canvas(foot, size);
-                let h = h * size.y / 10.;
+                let h = h * pixels;
                 if Rect::new(at.x - h * 0.55, at.y - h, h * 1.1, h + 12.).contains(point) {
                     let delta = Vec2::from(base) - world;
                     front = base[1];

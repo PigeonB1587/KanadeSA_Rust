@@ -18,7 +18,6 @@ pub(super) enum Page {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Setting {
     Language(usize),
-    Day,
     Vsync,
     Shadows,
     Pets,

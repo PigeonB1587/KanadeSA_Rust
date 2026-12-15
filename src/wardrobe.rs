@@ -8,6 +8,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, ffi::CString, sync::Arc};
 
 pub const CATEGORIES: [&str; 5] = ["Neck", "Clothes", "Glasses", "Hat", "Beard"];
+type Translations = HashMap<String, HashMap<String, String>>;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +63,8 @@ pub struct Wardrobe {
     atlas: Arc<Atlas>,
     visible: Vec<(String, String, u8)>,
     hidden: Vec<String>,
-    names: Arc<HashMap<String, HashMap<String, String>>>,
+    names: Arc<Translations>,
+    descriptions: Arc<Translations>,
     pub language: String,
     pub available_languages: Arc<Vec<String>>,
     pub equipment_catalog: Arc<equipment::Catalog>,
@@ -75,7 +77,32 @@ fn read<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, String> {
     crate::assets::read_config(name)
 }
 
+fn localized_description<'a>(
+    descriptions: &'a Translations,
+    language: &str,
+    text: &'a str,
+) -> &'a str {
+    let key = text.trim();
+    if key.is_empty() {
+        return "";
+    }
+    descriptions
+        .get(key)
+        .and_then(|translations| {
+            [language, "english"].into_iter().find_map(|language| {
+                translations
+                    .get(language)
+                    .map(String::as_str)
+                    .filter(|text| !text.trim().is_empty())
+            })
+        })
+        .unwrap_or(key)
+}
+
 impl Wardrobe {
+    pub fn display_description<'a>(&'a self, text: &'a str) -> &'a str {
+        localized_description(&self.descriptions, &self.language, text)
+    }
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.names
             .get(id)
@@ -122,7 +149,7 @@ impl Wardrobe {
             .iter()
             .position(|c| c.spine_skin == skin)
             .unwrap_or(0);
-        let languages: HashMap<String, HashMap<String, String>> = read("languages")?;
+        let languages: Translations = read("languages")?;
         let mut available_languages: Vec<String> = languages
             .values()
             .flat_map(|entry| entry.keys().cloned())
@@ -137,14 +164,14 @@ impl Wardrobe {
                 .cloned()
                 .ok_or("Language configuration contains no language fields")?
         };
-        let names = languages
-            .into_iter()
-            .filter_map(|(key, translations)| {
-                key.strip_prefix("Item.")
-                    .map(str::to_owned)
-                    .map(|id| (id, translations))
-            })
-            .collect();
+        let (mut names, mut descriptions) = (HashMap::new(), HashMap::new());
+        for (key, translations) in languages {
+            if let Some(id) = key.strip_prefix("Item.") {
+                names.insert(id.to_owned(), translations);
+            } else if let Some(description) = key.strip_prefix("ItemDescrip.") {
+                descriptions.insert(description.to_owned(), translations);
+            }
+        }
         let items: [Vec<Item>; 5] = [
             read("neck")?,
             read("clothes")?,
@@ -182,6 +209,7 @@ impl Wardrobe {
             visible: vec![],
             hidden: vec![],
             names: Arc::new(names),
+            descriptions: Arc::new(descriptions),
             language,
             available_languages: Arc::new(available_languages),
             equipment_catalog,
@@ -209,6 +237,7 @@ impl Wardrobe {
             visible: vec![],
             hidden: vec![],
             names: self.names.clone(),
+            descriptions: self.descriptions.clone(),
             language: self.language.clone(),
             available_languages: self.available_languages.clone(),
             equipment_catalog: self.equipment_catalog.clone(),

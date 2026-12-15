@@ -12,7 +12,6 @@ pub(super) enum Paint {
     Solid(Color),
     Clip(bool, f32, f32),
     EndClip,
-    Viewport(bool),
 }
 pub(super) struct Hit {
     pub rect: Rect,
@@ -58,6 +57,7 @@ pub(super) enum List {
     Categories,
     Items,
     Animals,
+    Settings,
 }
 #[derive(Clone, Copy)]
 pub(super) struct Scroll {
@@ -82,7 +82,7 @@ struct Offset {
     target: f32,
 }
 #[derive(Default)]
-pub(super) struct Offsets([Offset; 7]);
+pub(super) struct Offsets([Offset; 8]);
 impl Offsets {
     pub fn get(&self, id: List) -> f32 {
         self.0[id as usize].pos
@@ -118,6 +118,7 @@ pub(super) struct Window {
 }
 pub(super) struct Frame {
     pub inventory: Option<(usize, usize, usize)>,
+    pub item_info: Option<std::ops::Range<usize>>,
     pub size: Vec2,
     pub palette: Palette,
     pub paint: Vec<(Rect, Paint)>,
@@ -129,11 +130,12 @@ pub(super) struct Frame {
     pub overlay: usize,
 }
 impl Frame {
-    pub fn new(size: Vec2, light: bool) -> Self {
+    pub fn new(size: Vec2) -> Self {
         Self {
             inventory: None,
+            item_info: None,
             size,
-            palette: Palette::new(light),
+            palette: Palette::new(),
             paint: vec![],
             move_marker: None,
             hits: vec![],
@@ -150,9 +152,9 @@ impl Frame {
         self.panels.push(r);
         let mut color = self.palette.panel;
         if self.modal {
-            color.a = 0.95;
+            color.a = if s == Shape::Settings { 0.86 } else { 0.95 };
         }
-        if s == Shape::Booth && self.palette.text == WHITE {
+        if s == Shape::Booth {
             color = Color { a: 0.91, ..INK };
         }
         self.shape(r, s, color);
@@ -209,15 +211,21 @@ impl Frame {
         });
     }
     pub fn button(&mut self, r: Rect, text: impl Into<String>, msg: Msg, tone: Tone) {
+        self.button_label(r, text, msg, tone, SMALL);
+    }
+    pub fn bold_button(&mut self, r: Rect, text: impl Into<String>, msg: Msg, tone: Tone) {
+        self.button_label(r, text, msg, tone, BODY);
+    }
+    fn button_label(&mut self, r: Rect, text: impl Into<String>, msg: Msg, tone: Tone, size: u16) {
         let (fill, ink) = match tone {
             Tone::Plain => (self.palette.control, self.palette.text),
             Tone::Disabled => (self.palette.control, self.palette.muted),
-            Tone::Selected => (SELECTION, INK),
+            Tone::Selected => (SELECTION, ON_SELECTION),
             Tone::Primary => (MINT, WHITE),
             Tone::Accent => (FLAME, WHITE),
         };
         self.shape(r, Shape::Button, fill);
-        self.label(r, text, SMALL, ink);
+        self.label(r, text, size, ink);
         if tone != Tone::Disabled {
             self.hit(r, msg);
         }
@@ -327,7 +335,7 @@ mod tests {
         assert!(pos > 0. && pos < 100.);
         offsets.shift(scroll, 125.5 - pos, true);
         offsets.tick(1.);
-        let mut f = Frame::new(MIN, false);
+        let mut f = Frame::new(MIN);
         let w = f.list(List::Animals, area, 20, 100., 4, &offsets);
         assert_eq!(w.first, 4);
         let x = area.x - w.shift;
@@ -339,7 +347,7 @@ mod tests {
     }
     #[test]
     fn moving_wheel_keeps_empty_center_and_gaps_inactive() {
-        let mut f = Frame::new(MIN, false);
+        let mut f = Frame::new(MIN);
         f.wedge(Rect::default(), Vec2::ZERO, 0);
         let h = &mut f.hits[0];
         let center = vec2(500., 300.);

@@ -180,9 +180,13 @@ impl Hub {
             );
             f.thumbnail(Rect::new(b.x + 12., b.y + 11., 110., 62.), thumb(p), 10.);
             let x = b.x + 140.;
-            let ink = if self.index == i { INK } else { f.palette.text };
+            let ink = if self.index == i {
+                ON_SELECTION
+            } else {
+                f.palette.text
+            };
             let muted = if self.index == i {
-                Palette::new(true).muted
+                ON_SELECTION
             } else {
                 f.palette.muted
             };

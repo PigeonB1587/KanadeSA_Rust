@@ -20,12 +20,14 @@ impl App {
         match &mut self.screen {
             Screen::Hub => ui.lobby.draw(),
             Screen::Wardrobe(s) => {
-                ui.renderer.wardrobe(s.lab());
-                s.render(b)?;
+                let camera =
+                    layout::PreviewCamera::new(vec2(screen_width(), screen_height()), s.lab());
+                ui.renderer.wardrobe(camera);
+                s.render(b, camera)?;
             }
-            _ => draw_canvas(
+            Screen::Studio | Screen::Hidden => draw_canvas(
                 b,
-                self.studio.canvas(f.size),
+                self.studio.preview_canvas(f.size),
                 f.size.x,
                 f.move_marker.zip(ui.renderer.cache.get(MOVE_ICON)),
             )?,

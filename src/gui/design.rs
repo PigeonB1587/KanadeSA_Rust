@@ -12,14 +12,15 @@ pub(super) const EDGE: f32 = 32.;
 pub(super) const TOP: f32 = 80. * UNIT;
 pub(super) const UNIT: f32 = 2. / 3.;
 pub(super) const PANEL: f32 = 292. * UNIT;
-pub(super) const SELECTION: Color = color_u8!(255, 239, 199, 255);
+pub(super) const SELECTION: Color = color_u8!(84, 119, 139, 255);
+pub(super) const ON_SELECTION: Color = WHITE;
 pub(super) const MINT: Color = color_u8!(57, 158, 112, 255);
 pub(super) const FLAME: Color = color_u8!(242, 113, 48, 255);
 pub(super) const INK: Color = color_u8!(27, 30, 29, 255);
 pub(super) const DIM: Color = color_u8!(14, 18, 17, 150);
 pub(super) const GLASS: Color = color_u8!(37, 38, 42, 202);
 pub(super) const CONTROL: Color = color_u8!(19, 21, 24, 207);
-pub(super) const CLOSED: f32 = 0.16;
+pub(super) const CLOSED: f32 = 0.26;
 pub(super) const STROKE: f32 = 2.;
 
 #[derive(Clone, Copy)]
@@ -30,21 +31,12 @@ pub(super) struct Palette {
     pub muted: Color,
 }
 impl Palette {
-    pub fn new(day: bool) -> Self {
-        if day {
-            Self {
-                panel: color_u8!(246, 244, 228, 218),
-                control: color_u8!(214, 220, 206, 255),
-                text: INK,
-                muted: color_u8!(72, 91, 81, 255),
-            }
-        } else {
-            Self {
-                panel: GLASS,
-                control: CONTROL,
-                text: WHITE,
-                muted: color_u8!(183, 201, 192, 255),
-            }
+    pub fn new() -> Self {
+        Self {
+            panel: GLASS,
+            control: CONTROL,
+            text: WHITE,
+            muted: color_u8!(183, 201, 192, 255),
         }
     }
 }
@@ -56,12 +48,13 @@ pub(super) enum Shape {
     Button,
     Outline,
     Card,
+    Settings,
 }
 impl Shape {
     // Source borders from Sprite/*.asset. RoundedBackground is 400 PPU, booth art 100.
     pub fn slice(self) -> (&'static str, f32, f32) {
         match self {
-            Self::Panel => ("lobby/RoundedBackground", 160., 160. / 4. * UNIT),
+            Self::Panel | Self::Settings => ("lobby/RoundedBackground", 160., 160. / 4. * UNIT),
             Self::Booth => ("studio/BoothMainBG", 16., 16. * UNIT),
             Self::Button => ("lobby/RoundedBackground", 160., 48.),
             Self::Outline => ("studio/RoundedBorderSmaller", 62., 26.),

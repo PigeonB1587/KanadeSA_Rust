@@ -36,7 +36,6 @@ pub(super) fn change(p: &mut Preferences, key: Setting, languages: &[String]) {
                 p.language.clone_from(v)
             }
         }
-        Setting::Day => p.light = !p.light,
         Setting::Vsync => p.vsync = !p.vsync,
         Setting::Shadows => p.show_shadows = !p.show_shadows,
         Setting::Pets => p.show_pets = !p.show_pets,
@@ -49,7 +48,6 @@ pub(super) fn change(p: &mut Preferences, key: Setting, languages: &[String]) {
 }
 pub(super) fn caption(p: &Preferences, key: Setting) -> String {
     match key {
-        Setting::Day => format!("界面主题    {}", if p.light { "日间" } else { "夜间" }),
         Setting::Vsync => format!("垂直同步    {}", switch(p.vsync)),
         Setting::Shadows => format!("角色阴影    {}", switch(p.show_shadows)),
         Setting::Pets => format!("显示宠物    {}", switch(p.show_pets)),
@@ -67,135 +65,169 @@ pub(super) fn view(
     p: &Preferences,
     languages: &[String],
     initial_vsync: bool,
+    offsets: &Offsets,
 ) {
     f.begin_modal();
-    let r = super::layout::center(f.size, 826., 472.);
-    f.panel(Rect { w: 208., ..r }, Shape::Panel);
-    f.panel(
-        Rect {
-            x: r.x + 220.,
-            w: r.w - 220.,
-            ..r
-        },
-        Shape::Panel,
-    );
-    f.title(Rect::new(r.x + EDGE, r.y + 22., 90., ROW), "设置");
-    for (i, (tab, name)) in [
-        (Page::General, "通用"),
-        (Page::Display, "显示"),
-        (Page::Studio, "照相亭"),
-        (Page::Output, "输出"),
+    let x = (f.size.x * 0.05).max(f.size.x * 0.5 - 650.);
+    let nav = Rect::new(x, 106., 268., 232.);
+    let body = Rect::new(nav.right() + 22., nav.y, 610., f.size.y - 216.);
+    f.left(Rect::new(x, 30., 360., 52.), "设置选项", HERO, WHITE);
+    f.panel(nav, Shape::Settings);
+    f.panel(body, Shape::Settings);
+    for (i, (tab, name, icon)) in [
+        (
+            Page::General,
+            "通用",
+            "assets/ui/lobby/NewMenuSideMenuGear.png",
+        ),
+        (Page::Display, "显示", "assets/ui/studio/BoothTabScene.png"),
+        (
+            Page::Studio,
+            "照相亭",
+            "assets/ui/studio/BoothTabAnimal.png",
+        ),
+        (Page::Output, "输出", "assets/ui/studio/BoothTabSave.png"),
     ]
     .into_iter()
     .enumerate()
     {
-        f.button(
-            Rect::new(r.x + 19., r.y + 92. + i as f32 * 58., 170., 46.),
-            name,
-            Msg::Dialog(Modal::Settings(tab)),
-            if tab == page {
-                Tone::Accent
-            } else {
-                Tone::Plain
-            },
-        );
+        let r = Rect::new(x + 20., nav.y + 17. + 52. * i as f32, 228., 42.);
+        let (fill, ink) = if tab == page {
+            (SELECTION, ON_SELECTION)
+        } else {
+            (f.palette.control, f.palette.text)
+        };
+        f.shape(r, Shape::Button, fill);
+        f.art(Rect::new(r.x + 17., r.y + 12., 18., 18.), icon, ink, 0.);
+        f.left(Rect::new(r.x + 44., r.y, 170., r.h), name, BODY, ink);
+        f.hit(r, Msg::Dialog(Modal::Settings(tab)));
     }
-    let body = Rect::new(r.x + 242., r.y + 76., 566., 305.);
     let keys: &[Setting] = match page {
-        Page::General => {
-            language_grid(f, body, p, languages);
-            &[]
-        }
-        Page::Display => &[Setting::Day, Setting::Vsync],
+        Page::General => &[],
+        Page::Display => &[Setting::Vsync],
         Page::Studio => &VISIBLE,
         Page::Output => &OUTPUT,
     };
-    for (i, &key) in keys.iter().enumerate() {
-        let toggle = match key {
-            Setting::Day => Some(p.light),
-            Setting::Vsync => Some(p.vsync),
-            Setting::Shadows => Some(p.show_shadows),
-            Setting::Pets => Some(p.show_pets),
-            Setting::Gems => Some(p.show_gems),
-            _ => None,
-        };
-        if let Some(on) = toggle {
-            let r = row(body, 16. + i as f32 * 62.);
-            let text = caption(p, key);
-            f.title(
-                Rect { w: 205., ..r },
-                text.split_whitespace().next().unwrap_or_default(),
-            );
-            for j in 0..2 {
-                let active = on == (j == 1);
-                let b = Rect {
-                    x: r.x + 230. + j as f32 * 146.,
-                    w: 138.,
-                    h: 40.,
-                    ..r
-                };
-                let name = if key == Setting::Day {
-                    if j == 1 { "日间" } else { "夜间" }
-                } else {
-                    switch(j == 1)
-                };
-                if active {
-                    f.shape(b, Shape::Button, SELECTION);
-                    f.label(b, name, BODY, INK);
-                } else {
-                    f.button(b, name, Msg::Set(key), Tone::Plain);
-                }
-            }
-            continue;
-        }
-        f.button(
-            Rect {
-                h: 48.,
-                ..row(body, 16. + i as f32 * 62.)
-            },
-            caption(p, key),
-            Msg::Set(key),
-            Tone::Plain,
+    let area = Rect::new(body.x + 24., body.y + 24., body.w - 48., body.h - 82.);
+    let count = if page == Page::General {
+        languages.len()
+    } else {
+        keys.len()
+    };
+    const PITCH: f32 = 52.;
+    let w = f.list(List::Settings, area, count, PITCH, 1, offsets);
+    for i in w.first..count.min(w.first + w.count) {
+        let r = Rect::new(
+            area.x,
+            area.y + (i - w.first) as f32 * PITCH - w.shift,
+            area.w,
+            43.,
         );
+        if page == Page::General {
+            let key = &languages[i];
+            let name = LANGUAGES
+                .iter()
+                .find(|v| v.0 == key)
+                .map_or(key.as_str(), |v| v.1);
+            let active = key == &p.language;
+            let ink = if active { ON_SELECTION } else { f.palette.text };
+            f.shape(r, Shape::Button, if active { SELECTION } else { ROW_COLOR });
+            f.left(label_area(r), name, BODY, ink);
+            if active {
+                f.label(
+                    Rect::new(r.right() - 100., r.y, 94., r.h),
+                    "使用中",
+                    SMALL,
+                    ink,
+                );
+            }
+            f.hit(r, Msg::Set(Setting::Language(i)));
+        } else {
+            option(f, r, p, keys[i]);
+        }
     }
+    f.end_list(w);
     let hint = match page {
         Page::General => "选择角色和物品名称使用的语言",
         Page::Display if initial_vsync != p.vsync => "垂直同步已更改，重启应用后生效",
-        Page::Display => "主题立即生效，调整垂直同步后需要重启",
+        Page::Display => "调整垂直同步后需要重启应用",
         Page::Studio => "显示选项同时应用于画面和导出作品",
-        Page::Output => "尺寸为画面长边，导出时保留画布比例",
+        Page::Output => "点击数值切换档位，尺寸按画面长边计算",
     };
-    f.label(
-        Rect::new(r.x + 230., r.bottom() - 68., 410., ROW),
+    f.left(
+        Rect::new(area.x + 16., body.bottom() - 49., area.w - 32., ROW),
         hint,
-        BODY,
-        f.palette.text,
+        SMALL,
+        f.palette.muted,
     );
     f.button(
-        Rect::new(r.right() - 160., r.bottom() - 72., 126., 44.),
-        "Esc   完成",
+        Rect::new(f.size.x - x - 126., f.size.y - 74., 126., 44.),
+        "Esc   返回",
         Msg::Back,
-        Tone::Primary,
+        Tone::Plain,
     );
 }
-fn language_grid(f: &mut Frame, body: Rect, p: &Preferences, languages: &[String]) {
-    for (i, key) in languages.iter().enumerate() {
-        let name = LANGUAGES
-            .iter()
-            .find(|v| v.0 == key)
-            .map_or(key.as_str(), |v| v.1);
-        let rect = Rect::new(
-            body.x + (i % 2) as f32 * 286.,
-            body.y + (i / 2) as f32 * 50.,
-            270.,
-            42.,
+fn label_area(r: Rect) -> Rect {
+    Rect::new(r.x + 18., r.y, r.w - 254., r.h)
+}
+const ROW_COLOR: Color = color_u8!(55, 58, 60, 255);
+fn option(f: &mut Frame, r: Rect, p: &Preferences, key: Setting) {
+    let (label, toggle) = match key {
+        Setting::Vsync => ("垂直同步", Some(p.vsync)),
+        Setting::Shadows => ("角色阴影", Some(p.show_shadows)),
+        Setting::Pets => ("显示宠物", Some(p.show_pets)),
+        Setting::Gems => ("等级宝石", Some(p.show_gems)),
+        Setting::Photo => ("照片 / PSD 长边", None),
+        Setting::Gif => ("动图长边", None),
+        Setting::Fps => ("动图帧率", None),
+        Setting::Colors => ("动图颜色数", None),
+        Setting::Language(_) => return,
+    };
+    f.shape(r, Shape::Button, ROW_COLOR);
+    f.left(label_area(r), label, BODY, f.palette.text);
+    let track = Rect::new(r.right() - 224., r.y + 3., 221., r.h - 6.);
+    f.shape(track, Shape::Button, f.palette.control);
+    if let Some(on) = toggle {
+        for right in [false, true] {
+            let b = Rect::new(
+                track.x + 3. + if right { 108. } else { 0. },
+                track.y + 3.,
+                107.,
+                track.h - 6.,
+            );
+            let name = switch(right);
+            if right == on {
+                f.shape(b, Shape::Button, SELECTION);
+            } else {
+                f.hit(b, Msg::Set(key));
+            }
+            f.label(
+                b,
+                name,
+                BODY,
+                if right == on {
+                    ON_SELECTION
+                } else {
+                    f.palette.muted
+                },
+            );
+        }
+    } else {
+        let value = match key {
+            Setting::Photo => format!("{} px", p.photo_longest),
+            Setting::Gif => format!("{} px", p.gif_longest),
+            Setting::Fps => format!("{} fps", p.gif_fps),
+            Setting::Colors => format!("{} 色", p.gif_colors),
+            _ => return,
+        };
+        f.label(track, value, BODY, f.palette.text);
+        f.label(
+            Rect::new(track.right() - 42., track.y, 36., track.h),
+            ">",
+            BODY,
+            f.palette.muted,
         );
-        f.button(
-            rect,
-            name,
-            Msg::Set(Setting::Language(i)),
-            selected(key == &p.language),
-        );
+        f.hit(track, Msg::Set(key));
     }
 }
 #[cfg(test)]

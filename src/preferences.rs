@@ -8,7 +8,6 @@ pub const FILE: &str = "editor_settings.json";
 #[serde(default)]
 pub struct Preferences {
     pub vsync: bool,
-    pub light: bool,
     pub language: String,
     pub last_project: Option<String>,
     pub inspector_visible: bool,
@@ -25,7 +24,6 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             vsync: true,
-            light: false,
             language: "english".into(),
             last_project: None,
             inspector_visible: true,
@@ -116,7 +114,12 @@ mod tests {
         let preferences: Preferences =
             serde_json::from_str(r#"{"vsync":false,"light":true}"#).unwrap();
         assert!(!preferences.vsync);
-        assert!(preferences.light);
+        assert!(
+            serde_json::to_value(&preferences)
+                .unwrap()
+                .get("light")
+                .is_none()
+        );
         assert_eq!(preferences.language, "english");
         assert_eq!(preferences.photo_longest, 1920);
         assert_eq!(preferences.gif_fps, 20);

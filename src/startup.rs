@@ -22,18 +22,14 @@ pub enum Stage {
 }
 
 pub struct Loading {
-    pub(crate) window: crate::gui::platform::WindowSize,
     pub lobby: Lobby,
     bold: Option<Font>,
-    light: bool,
     pub renderer: Renderer,
 }
 
 impl Loading {
-    pub fn new(light: bool) -> Result<Self, String> {
+    pub fn new() -> Result<Self, String> {
         Ok(Self {
-            window: Default::default(),
-            light,
             renderer: Renderer::new()?,
             lobby: Lobby::new(),
             bold: load_ttf_font_from_bytes(assets::FONT_BOLD).ok(),
@@ -41,7 +37,6 @@ impl Loading {
     }
 
     pub async fn frame(&self, stage: Stage) {
-        self.window.enforce();
         let status = match stage {
             Stage::Fonts | Stage::Character | Stage::Scene => "Opening KanadeSA Rust",
             Stage::Textures => "Opening Photo Booth",
@@ -52,7 +47,7 @@ impl Loading {
         let center = layout::size() * 0.5;
         let width = (layout::size().x - 24.0).clamp(1.0, 320.0);
         let panel = Rect::new(center.x - width * 0.5, center.y - 94.0, width, 188.0);
-        self.renderer.opening(panel, self.light);
+        self.renderer.opening(panel);
         self.lobby.draw_fox(center - vec2(0.0, 18.0), 76.0);
         if let Some(font) = &self.bold {
             label(
@@ -60,7 +55,7 @@ impl Loading {
                 Rect::new(panel.x, center.y + 40.0, panel.w, 32.0),
                 status,
                 15,
-                if self.light { BLACK } else { WHITE },
+                WHITE,
             );
         }
         set_default_camera();

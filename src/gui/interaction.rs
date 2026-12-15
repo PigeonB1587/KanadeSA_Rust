@@ -189,7 +189,7 @@ mod tests {
     use super::*;
     #[test]
     fn radial_hit_covers_outer_edge_but_excludes_hole_and_empty_slots() {
-        let mut frame = Frame::new(vec2(1280., 720.), false);
+        let mut frame = Frame::new(vec2(1280., 720.));
         let center = frame.size / 2.;
         for i in 8..15 {
             frame.wedge(Rect::default(), center, i);
@@ -208,12 +208,12 @@ mod tests {
     }
     #[test]
     fn modal_traps_focus_skips_disabled_and_restores() {
-        let mut base = Frame::new(vec2(1280., 720.), false);
+        let mut base = Frame::new(vec2(1280., 720.));
         let r = Rect::new(1., 2., 3., 4.);
         base.hit(r, Msg::Save);
         let mut router = Router::default();
         router.advance(&base, false);
-        let mut modal = Frame::new(base.size, false);
+        let mut modal = Frame::new(base.size);
         modal.dialog(200., 150.);
         modal.hit(r, Msg::Discard);
         modal.button(r, "", Msg::Gif, Tone::Disabled);

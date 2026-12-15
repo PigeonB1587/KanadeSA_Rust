@@ -27,6 +27,9 @@ impl App {
         match msg {
             Msg::Back => self.back(),
             Msg::Dialog(m) => {
+                if matches!(m, Modal::Settings(_)) && self.modal != m {
+                    self.offsets.set(List::Settings, 0);
+                }
                 self.modal = m;
                 self.offsets.set(List::Gear, 0);
             }

@@ -17,7 +17,6 @@ mod startup;
 mod verification;
 mod wardrobe;
 
-use gui::layout as gui_scale;
 use macroquad::prelude::*;
 
 fn window_conf() -> Conf {
@@ -43,7 +42,7 @@ fn window_conf() -> Conf {
 async fn main() {
     simulate_mouse_with_touch(true);
     let preferences = preferences::Preferences::load();
-    let loading = match startup::Loading::new(preferences.light) {
+    let loading = match startup::Loading::new() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("GUI startup failed: {e}");

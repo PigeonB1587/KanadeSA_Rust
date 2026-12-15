@@ -34,7 +34,15 @@ impl Studio {
         ][self.ratio];
         (w * long / w.max(h), h * long / w.max(h))
     }
-    pub fn canvas(&self, s: Vec2) -> Rect {
+    pub fn live_canvas(s: Vec2) -> Rect {
+        Rect::new(0., 0., s.x, s.y)
+    }
+    pub fn preview_canvas(&self, s: Vec2) -> Rect {
+        if self.mode != Mode::Capture {
+            return Self::live_canvas(s);
+        }
+        // The capture tab previews the actual export framing. The live
+        // editor camera, by contrast, uses the window's own aspect ratio.
         let (w, h) = self.dimensions(1440);
         layout::fit(s, w as f32 / h as f32)
     }
@@ -43,8 +51,8 @@ impl Studio {
         if self.mode == Mode::Actors
             && let Some(c) = b.selected()
         {
-            let canvas = self.canvas(s);
-            let pos = world_to_canvas(c.placement.position, vec2(canvas.w, canvas.h));
+            let canvas = Self::live_canvas(s);
+            let pos = world_to_canvas(c.placement.position, canvas.size());
             f.move_marker = Some(Rect::new(pos.x - 65., pos.y - 52., 130., 104.));
         }
         self.tabs(f);
@@ -94,7 +102,7 @@ impl Studio {
                 EDGE,
             );
             if mode == self.mode {
-                f.image(rect, "assets/ui/studio/BoothTabSelect.png");
+                f.shape(rect, Shape::Card, SELECTION);
                 f.image(
                     Rect::new(
                         rect.center().x - 14. * UNIT,
@@ -231,7 +239,7 @@ fn backgrounds(f: &mut Frame, b: &Booth, r: Rect, o: &Offsets) {
             f.art(
                 cell,
                 "assets/ui/studio/BoothSceneButtonHighlight.png",
-                WHITE,
+                SELECTION,
                 0.,
             );
         }
@@ -271,18 +279,28 @@ fn backgrounds(f: &mut Frame, b: &Booth, r: Rect, o: &Offsets) {
 mod tests {
     use super::*;
     #[test]
-    fn every_saved_ratio_matches_export_and_display() {
+    fn live_viewport_uses_window_aspect_and_capture_previews_export_ratio() {
         for (ratio, label) in RATIOS.iter().enumerate() {
-            let studio = Studio {
+            let mut studio = Studio {
                 ratio,
                 ..Default::default()
             };
             let (w, h) = studio.dimensions(1440);
             let (a, b) = label.split_once(':').unwrap();
             assert_eq!(w * b.parse::<u32>().unwrap(), h * a.parse::<u32>().unwrap());
-            let canvas = studio.canvas(MIN);
             assert_eq!(w.max(h), 1440);
-            assert!(canvas.w <= MIN.x + 0.01 && canvas.h <= MIN.y + 0.01);
+            for screen in [vec2(1600., 720.), vec2(800., 900.)] {
+                let (width, height, _) = layout::dimensions(screen.x, screen.y);
+                let s = vec2(width, height);
+                for mode in [Mode::Actors, Mode::Background] {
+                    studio.mode = mode;
+                    assert_eq!(studio.preview_canvas(s), Rect::new(0., 0., s.x, s.y));
+                }
+                studio.mode = Mode::Capture;
+                let canvas = studio.preview_canvas(s);
+                assert!(canvas.w <= s.x + 0.01 && canvas.h <= s.y + 0.01);
+                assert!((canvas.w / canvas.h - w as f32 / h as f32).abs() < 0.001);
+            }
         }
     }
 }

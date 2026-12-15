@@ -1,25 +1,59 @@
 use super::*;
+use crate::model::EquipmentData;
 
 #[test]
-fn preview_preserves_previous_size_and_foot_anchor_without_upscaling() {
-    let reference = Bounds {
-        min_x: -1.0,
-        max_x: 1.0,
-        min_y: -3.0,
-        max_y: 1.0,
-    };
-    let preview = macroquad::prelude::Rect::new(260.0, 100.0, 560.0, 550.0);
-    let (matrix, scale) = preview_framing(reference, reference, [1280.0, 720.0], preview, 1.0);
-    assert!((scale * 4.0 - 720.0 * 0.42).abs() < 0.001);
-    let foot = matrix.transform_point3(Vec3::new(0.0, -3.0, 0.0));
-    assert!((foot.x + 640.0 - 540.0).abs() < 0.001);
-    assert!((360.0 - foot.y - 576.0).abs() < 0.001);
-    let content = Bounds {
-        max_y: 8.0,
-        ..reference
-    };
-    let (_, with_accessory) = preview_framing(reference, content, [1280.0, 720.0], preview, 1.0);
-    assert!(with_accessory < scale);
+fn lab_preview_has_its_own_unarmed_animal_and_lab_idle_track() {
+    let mut source = Character::load(&CHARACTERS[0]).unwrap();
+    source.choose(Some(1), 1);
+    let mut dressing = source.preview_copy().unwrap();
+    let mut lab = source.lab_preview_copy().unwrap();
+
+    assert_ne!(lab.id, dressing.id);
+    assert_eq!(lab.skin_name(), dressing.skin_name());
+    assert_eq!(lab.wardrobe.selected, [0; 5]);
+    assert_eq!(dressing.wardrobe.selected, source.wardrobe.selected);
+    assert_eq!(lab.wardrobe.equipment, EquipmentData::default());
+    assert!(lab.preview_platform.is_none());
+    assert!(dressing.preview_platform.is_some());
+
+    let dressing_stage = dressing.preview_stage_matrix(false);
+    let lab_stage = lab.preview_stage_matrix(true);
+    lab.update(0.2);
+    assert_eq!(
+        lab.animation.tracks[0].current_clip.as_deref(),
+        Some("menu/lab_idle")
+    );
+    assert!(lab.animation.tracks[0].time > 0.);
+    assert!(
+        lab.posed_slots(false)
+            .iter()
+            .any(|slot| slot.name.ends_with("pod_back"))
+    );
+    assert!(
+        !dressing
+            .posed_slots(false)
+            .iter()
+            .any(|slot| slot.name.ends_with("pod_back"))
+    );
+    assert_eq!(dressing.animation.tracks[0].time, 0.);
+    assert_eq!(dressing_stage.x_axis, lab_stage.x_axis);
+    assert_eq!(dressing_stage.y_axis, lab_stage.y_axis);
+    let delta = lab_stage.w_axis - dressing_stage.w_axis;
+    assert!((delta.x - crate::gui::layout::PREVIEW_STAGE.x).abs() < 0.001);
+    assert_eq!(delta.y, 0.);
+    dressing.choose(None, 1);
+    lab.choose(None, dressing.wardrobe.current_character);
+    assert_eq!(dressing.preview_stage_matrix(false), dressing_stage);
+    assert_eq!(lab.preview_stage_matrix(true), lab_stage);
+    assert_eq!(lab.skin_name(), dressing.skin_name());
+    assert_eq!(
+        lab.animation.tracks[0].current_clip.as_deref(),
+        Some("menu/lab_idle")
+    );
+    assert_ne!(
+        source.wardrobe.current_character,
+        lab.wardrobe.current_character
+    );
 }
 
 fn bone_pose(controller: &SkeletonController) -> Vec<[f32; 7]> {

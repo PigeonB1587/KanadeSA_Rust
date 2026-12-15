@@ -17,6 +17,7 @@ pub(super) fn warm() {
     COLORS.get_or_init(|| PREMIUM.map(center_color));
 }
 const DARK_GRAY: Color = Color::new(44.0 / 255.0, 46.0 / 255.0, 58.0 / 255.0, 1.0);
+const MYTHIC: Color = Color::from_rgba(245, 128, 61, 255);
 const PREMIUM: [&str; 4] = [
     "icons/ui/Premium_Icons_Uncommon_round.png",
     "icons/ui/Premium_Icons_Rare_round.png",
@@ -30,16 +31,26 @@ pub(super) struct Rarity {
     premium: bool,
 }
 
-pub(super) fn subtitle(id: &str) -> &'static str {
+pub(super) fn description(id: &str) -> &'static str {
     ITEMS
         .get()
         .and_then(|items| items.get(id))
         .map_or("", |v| v.1.as_str())
 }
 impl Rarity {
+    pub(super) fn badge(self) -> (&'static str, Color) {
+        match self.tier {
+            Some(1) => ("非凡", self.color()),
+            Some(2) => ("稀有", self.color()),
+            Some(3) => ("史诗", Color::from_rgba(189, 105, 255, 255)),
+            Some(4) => ("传说", self.color()),
+            Some(5) => ("神话", self.color()),
+            _ => ("普通", Color::from_rgba(185, 195, 210, 255)),
+        }
+    }
     pub(super) fn color(self) -> Color {
         match self.tier {
-            Some(5) => Color::from_rgba(238, 126, 53, 255),
+            Some(5) => MYTHIC,
             Some(0) | None => Color::from_rgba(98, 109, 120, 255),
             _ => {
                 Self {
@@ -52,6 +63,9 @@ impl Rarity {
         }
     }
     pub(super) fn background(self) -> (&'static str, Color) {
+        if self.tier == Some(5) {
+            return (STANDARD, MYTHIC);
+        }
         let Some(tier @ 1..=4) = self.tier else {
             return (STANDARD, DARK_GRAY);
         };
@@ -203,10 +217,23 @@ mod tests {
         }
         assert_eq!(center_color(STANDARD), WHITE);
         assert_eq!(center_color("missing-test-background.png"), DARK_GRAY);
-        for tier in [None, Some(0), Some(5)] {
+        for tier in [None, Some(0)] {
             for premium in [false, true] {
                 assert_eq!(Rarity { tier, premium }.background(), (STANDARD, DARK_GRAY));
             }
+        }
+    }
+
+    #[test]
+    fn mythic_theme_matches_badge_and_background() {
+        for premium in [false, true] {
+            let rarity = Rarity {
+                tier: Some(5),
+                premium,
+            };
+            let orange = Color::from_rgba(245, 128, 61, 255);
+            assert_eq!(rarity.badge(), ("神话", orange));
+            assert_eq!(rarity.background(), (STANDARD, orange));
         }
     }
 }

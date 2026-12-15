@@ -13,7 +13,6 @@ pub(crate) mod layout;
 pub(crate) mod lobby;
 mod message;
 mod notifications;
-pub(crate) mod platform;
 pub(crate) mod render;
 mod settings;
 mod studio;

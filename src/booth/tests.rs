@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn booth_camera_and_pointer_projection_agree_across_aspects() {
+    let pos = [2., -1.5];
+    for (size, pixels_per_unit) in [
+        (vec2(1280., 720.), 72.),
+        (vec2(1600., 720.), 90.),
+        (vec2(600., 900.), 90.),
+    ] {
+        let point = world_to_canvas(pos, size);
+        assert!((point - size * 0.5 - vec2(pos[0], -pos[1]) * pixels_per_unit).length() < 0.001);
+        let ndc = Booth::render_view(size).transform_point3(Vec3::new(pos[0], pos[1], 0.));
+        assert!((point - vec2(ndc.x + 1., 1. - ndc.y) * size * 0.5).length() < 0.001);
+        assert!((Vec2::from(canvas_to_world(point, size)) - Vec2::from(pos)).length() < 0.001);
+    }
+}
+
+#[test]
 fn resource_keys_normalize_explicit_windows_and_mixed_separators() {
     for input in [
         "Booth/SaW/Background",

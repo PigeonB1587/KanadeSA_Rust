@@ -9,38 +9,66 @@ impl Style {
             1..=5 => 1,
             _ => match self.mannequin.wardrobe().equipment_catalog.categories[i - 6].kind {
                 CategoryKind::Weapon => 2,
-                CategoryKind::Umbrella => 3,
-                CategoryKind::Pet => 4,
+                CategoryKind::Umbrella | CategoryKind::Pet => 3,
                 CategoryKind::Emote => 5,
             },
         }
     }
     pub fn info(&self, f: &mut Frame, index: usize) {
         let preview = layout::regions(f.size).0;
-        let id = catalog::entry(self.mannequin.wardrobe(), self.tab, index).1;
-        let r = Rect::new(preview.x, 83., preview.w, 85.);
-        f.shape(r, Shape::Button, INK);
-        let sub = rarity::subtitle(id);
-        f.label(
-            Rect {
-                h: if sub.is_empty() { 85. } else { 53. },
-                ..r
+        let w = self.mannequin.wardrobe();
+        let id = catalog::entry(w, self.tab, index).1;
+        let (category, icon) = match self.tab {
+            0..=5 => (
+                BASE[self.tab],
+                Some(["animal", "neck", "body", "eyes", "head", "face"][self.tab]),
+            ),
+            i => match w.equipment_catalog.categories[i - 6].kind {
+                CategoryKind::Pet => ("宠物", Some("pets")),
+                CategoryKind::Umbrella => ("降落伞", Some("umbrella")),
+                CategoryKind::Weapon => ("武器外观", None),
+                CategoryKind::Emote => ("表情", Some("emote")),
             },
+        };
+        let sub = w.display_description(rarity::description(id));
+        let r = Rect::new(
+            preview.x,
+            84.,
+            preview.w,
+            if sub.is_empty() { 100. } else { 148. },
+        );
+        f.shape(r, Shape::Panel, color_u8!(17, 16, 25, 202));
+        let x = r.x + 24.;
+        let y = r.y + 54.;
+        f.left(
+            Rect::new(x, r.y + 15., r.w - 48., 32.),
             self.name(index),
             TITLE,
             WHITE,
         );
-        if !sub.is_empty() {
-            f.label(
-                Rect {
-                    y: r.y + 43.,
-                    h: 32.,
-                    ..r
-                },
-                sub,
-                SMALL,
-                SELECTION,
+        let mut cx = x;
+        if !catalog::is_empty_cosmetic(self.tab, index) {
+            let (name, color) = rarity::lookup(id).badge();
+            let badge = Rect::new(x, y, 54., 26.);
+            f.shape(badge, Shape::Button, color);
+            f.shape(
+                layout::inset(badge, 1.6),
+                Shape::Button,
+                color_u8!(24, 22, 33, 255),
             );
+            f.label(badge, name, BODY, color);
+            cx += 66.;
+        }
+        if let Some(icon) = icon {
+            f.image(
+                Rect::new(cx, y + 2., 22., 22.),
+                format!("assets/icons/ui/customizeicons/icon_{icon}.png"),
+            );
+            cx += 28.;
+        }
+        f.left(Rect::new(cx, y, 200., 26.), category, BODY, WHITE);
+        if !sub.is_empty() {
+            f.left(Rect::new(x, r.y + 98., r.w - 48., 30.), sub, BODY, WHITE);
         }
     }
     pub fn view(&self, f: &mut Frame, o: &Offsets) {
@@ -48,33 +76,14 @@ impl Style {
         let lab = self.tab == 0;
         let count = 6 + self.mannequin.wardrobe().equipment_catalog.categories.len();
         let group = self.group(self.tab);
-        for (i, title) in ["实验室", "更衣室"].into_iter().enumerate() {
-            let active = lab == (i == 0);
-            f.button(
-                Rect::new(38. + i as f32 * 136., 28., 128., 48.),
+        for (i, title) in ["更衣室", "实验室"].into_iter().enumerate() {
+            let active = lab == (i == 1);
+            f.bold_button(
+                Rect::new(38. + i as f32 * 120., 30., 112., 44.),
                 title,
-                Msg::Room(i == 0),
-                if active { Tone::Accent } else { Tone::Plain },
+                Msg::Room(i == 1),
+                selected(active),
             );
-        }
-        let width = grid.w / 4.;
-        for (i, name) in ["服饰", "武器外观", "降落伞", "宠物"].iter().enumerate() {
-            if lab {
-                break;
-            }
-            let g = i + 1;
-            if let Some(first) = (0..count).find(|&i| self.group(i) == g) {
-                f.button(
-                    Rect::new(grid.x + i as f32 * width, 32., width - 6., 40.),
-                    *name,
-                    Msg::Group(first),
-                    if g == group {
-                        Tone::Selected
-                    } else {
-                        Tone::Plain
-                    },
-                );
-            }
         }
         f.button(
             Rect::new(38., f.size.y - 64., 176., 42.),
@@ -82,8 +91,8 @@ impl Style {
             Msg::Back,
             Tone::Accent,
         );
-        f.button(
-            Rect::new(preview.right() - 144., 30., 144., 42.),
+        f.bold_button(
+            Rect::new(preview.right() - 124., 30., 124., 42.),
             "搭配详情",
             Msg::Dialog(Modal::Outfit),
             Tone::Plain,
@@ -93,12 +102,24 @@ impl Style {
             grid.w += grid.x - 46.;
             grid.x = 46.;
         } else {
-            let categories = Rect::new(38., 98., 252., grid.bottom() - 98.);
+            let width = (grid.w / 3.).min(158.);
+            for (i, name) in ["服饰", "武器外观", "其他"].into_iter().enumerate() {
+                let g = i + 1;
+                if let Some(first) = (0..count).find(|&i| self.group(i) == g) {
+                    f.bold_button(
+                        Rect::new(grid.x + i as f32 * width, 32., width - 6., 40.),
+                        name,
+                        Msg::Group(first),
+                        selected(g == group),
+                    );
+                }
+            }
+            let categories = Rect::new(38., 98., 210., grid.bottom() - 98.);
             f.panel(categories, Shape::Panel);
             self.categories(f, o, layout::inset(categories, 12.));
         }
-        f.button(
-            Rect::new(grid.x, 94., grid.w - 146., 42.),
+        f.bold_button(
+            Rect::new(grid.x, 94., grid.w - 130., 42.),
             if self.search.is_empty() {
                 if lab {
                     "搜索动物名称或 ID"
@@ -111,15 +132,14 @@ impl Style {
             Msg::Prompt(Prompt::Search),
             Tone::Plain,
         );
-        f.button(
-            Rect::new(grid.right() - 136., 94., 136., 42.),
+        f.bold_button(
+            Rect::new(grid.right() - 120., 94., 120., 42.),
             "清空装扮",
             Msg::Clear,
             Tone::Plain,
         );
         f.panel(layout::inset(grid, -GAP), Shape::Panel);
         let progress = self.grid(f, o, grid);
-        f.inventory = Some((self.tab, start, f.paint.len()));
         if lab {
             self.dots(f, grid, progress);
         }
@@ -129,10 +149,13 @@ impl Style {
             BODY,
             WHITE,
         );
+        let info_start = f.paint.len();
         self.info(f, self.current);
+        f.item_info = Some(info_start..f.paint.len());
         if self.textures.is_some() {
             f.label(preview, "正在加载人物…", TITLE, WHITE);
         }
+        f.inventory = Some((self.tab, start, f.paint.len()));
     }
     pub fn summary(&self, f: &mut Frame) {
         let c = &self.mannequin;
@@ -191,7 +214,7 @@ impl Style {
         let tabs: Vec<_> = (1..BASE.len() + cats.len())
             .filter(|&i| self.group(i) == self.group(self.tab))
             .collect();
-        let window = f.list(List::Categories, r, tabs.len(), 56., 1, o);
+        let window = f.list(List::Categories, r, tabs.len(), 52., 1, o);
         for (j, &i) in tabs
             .iter()
             .skip(window.first)
@@ -210,17 +233,8 @@ impl Style {
                     CategoryKind::Weapon => cat.label.trim_start_matches("Weapon-"),
                 }
             };
-            let cell = Rect::new(r.x, r.y + 56. * j as f32 - window.shift, r.w, 48.);
-            f.button(
-                cell,
-                label,
-                Msg::Category(i),
-                if self.tab == i {
-                    Tone::Accent
-                } else {
-                    Tone::Plain
-                },
-            );
+            let cell = Rect::new(r.x, r.y + 52. * j as f32 - window.shift, r.w, 44.);
+            f.bold_button(cell, label, Msg::Category(i), selected(self.tab == i));
             let index = if i == 0 {
                 w.current_character
             } else if i < 6 {
@@ -231,7 +245,7 @@ impl Style {
             if !catalog::is_empty_cosmetic(i, index) {
                 let (icon, _) = catalog::entry(w, i, index);
                 f.image(
-                    Rect::new(cell.x + 6., cell.y + 7., 34., 34.),
+                    Rect::new(cell.x + 8., cell.y + 7., 30., 30.),
                     format!("@{icon}"),
                 );
             }
@@ -296,7 +310,7 @@ impl Style {
                 );
             }
             if index == self.current {
-                f.shape(layout::inset(tile, -3.), Shape::Outline, WHITE);
+                f.shape(layout::inset(tile, -3.), Shape::Outline, SELECTION);
             }
             f.hit(tile, Msg::Item(index));
         }
