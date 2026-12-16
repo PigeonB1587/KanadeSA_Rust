@@ -1,4 +1,4 @@
-//! The studio and settings edit the same validated Preferences, including output defaults.
+//! Display and output preferences shared by the studio and exporters.
 use super::{design::*, frame::*, message::*};
 use crate::preferences::Preferences;
 use macroquad::prelude::*;
@@ -46,25 +46,14 @@ pub(super) fn change(p: &mut Preferences, key: Setting, languages: &[String]) {
         Setting::Colors => next(&mut p.gif_colors, &[64, 128, 256]),
     }
 }
-pub(super) fn caption(p: &Preferences, key: Setting) -> String {
-    match key {
-        Setting::Vsync => format!("垂直同步    {}", switch(p.vsync)),
-        Setting::Shadows => format!("角色阴影    {}", switch(p.show_shadows)),
-        Setting::Pets => format!("显示宠物    {}", switch(p.show_pets)),
-        Setting::Gems => format!("等级宝石    {}", switch(p.show_gems)),
-        Setting::Photo => format!("照片 / PSD    {} px", p.photo_longest),
-        Setting::Gif => format!("动图尺寸    {} px", p.gif_longest),
-        Setting::Fps => format!("帧率    {} fps", p.gif_fps),
-        Setting::Colors => format!("动图质量    {} 色", p.gif_colors),
-        Setting::Language(_) => p.language.clone(),
-    }
-}
+
 pub(super) fn view(
     f: &mut Frame,
     page: Page,
     p: &Preferences,
     languages: &[String],
     initial_vsync: bool,
+    studio: &super::studio::Studio,
     offsets: &Offsets,
 ) {
     f.begin_modal();
@@ -80,13 +69,13 @@ pub(super) fn view(
             "通用",
             "assets/ui/lobby/NewMenuSideMenuGear.png",
         ),
-        (Page::Display, "显示", "assets/ui/studio/BoothTabScene.png"),
+        (Page::Display, "显示", "assets/ui/studio/PanelDisplay.png"),
         (
             Page::Studio,
             "照相亭",
-            "assets/ui/studio/BoothTabAnimal.png",
+            "assets/icons/ui/customizeicons/icon_animal.png",
         ),
-        (Page::Output, "输出", "assets/ui/studio/BoothTabSave.png"),
+        (Page::Output, "输出", "assets/ui/studio/PanelOutput.png"),
     ]
     .into_iter()
     .enumerate()
@@ -111,6 +100,8 @@ pub(super) fn view(
     let area = Rect::new(body.x + 24., body.y + 24., body.w - 48., body.h - 82.);
     let count = if page == Page::General {
         languages.len()
+    } else if page == Page::Output {
+        keys.len() + 4
     } else {
         keys.len()
     };
@@ -143,7 +134,11 @@ pub(super) fn view(
             }
             f.hit(r, Msg::Set(Setting::Language(i)));
         } else {
-            option(f, r, p, keys[i]);
+            if let Some(&key) = keys.get(i) {
+                option(f, r, p, key);
+            } else {
+                output_info(f, r, p, studio, i - keys.len());
+            }
         }
     }
     f.end_list(w);
@@ -166,6 +161,69 @@ pub(super) fn view(
         Msg::Back,
         Tone::Plain,
     );
+}
+fn output_info(
+    f: &mut Frame,
+    r: Rect,
+    p: &Preferences,
+    studio: &super::studio::Studio,
+    index: usize,
+) {
+    use super::studio::Encoder;
+    f.shape(r, Shape::Button, ROW_COLOR);
+    let action = Rect::new(r.right() - 141., r.y + 3., 138., r.h - 6.);
+    match index {
+        0 => {
+            let text = match &studio.encoder {
+                Encoder::Ready(version) => format!("FFmpeg  {version}"),
+                state => state.blocker().unwrap_or_default().to_owned(),
+            };
+            f.left(
+                Rect::new(r.x + 18., r.y, r.w - 170., r.h),
+                text,
+                BODY,
+                if matches!(studio.encoder, Encoder::Failed(_)) {
+                    color_u8!(255, 181, 117, 255)
+                } else {
+                    WHITE
+                },
+            );
+            f.button(
+                action,
+                "重新检测",
+                Msg::ProbeEncoder,
+                if studio.encoder.checking() {
+                    Tone::Disabled
+                } else {
+                    Tone::Plain
+                },
+            );
+        }
+        1 | 2 => {
+            let (label, long) = if index == 1 {
+                ("照片 / PSD", p.photo_longest)
+            } else {
+                ("GIF", p.gif_longest)
+            };
+            let (width, height) = studio.dimensions(long);
+            f.left(
+                label_area(r),
+                format!("{label} 尺寸  ·  {}", crate::project::RATIOS[studio.ratio]),
+                BODY,
+                WHITE,
+            );
+            f.label(
+                Rect::new(r.right() - 224., r.y, 221., r.h),
+                format!("{width} × {height} px"),
+                BODY,
+                f.palette.muted,
+            );
+        }
+        _ => {
+            f.left(label_area(r), "重置输出尺寸、帧率和颜色数", BODY, WHITE);
+            f.button(action, "恢复默认", Msg::ResetOutput, Tone::Plain);
+        }
+    }
 }
 fn label_area(r: Rect) -> Rect {
     Rect::new(r.x + 18., r.y, r.w - 254., r.h)

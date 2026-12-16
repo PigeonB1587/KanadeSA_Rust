@@ -9,9 +9,9 @@ pub(super) const BODY: u16 = 16;
 pub(super) const TITLE: u16 = 21;
 pub(super) const HERO: u16 = 34;
 pub(super) const EDGE: f32 = 32.;
-pub(super) const TOP: f32 = 80. * UNIT;
+
 pub(super) const UNIT: f32 = 2. / 3.;
-pub(super) const PANEL: f32 = 292. * UNIT;
+
 pub(super) const SELECTION: Color = color_u8!(84, 119, 139, 255);
 pub(super) const ON_SELECTION: Color = WHITE;
 pub(super) const MINT: Color = color_u8!(57, 158, 112, 255);
@@ -44,12 +44,12 @@ impl Palette {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shape {
     Panel,
-    Booth,
     Button,
     Outline,
     ItemOutline,
     BreedOutline,
     SpeciesOutline,
+    SceneOutline,
     Card,
     Settings,
 }
@@ -58,11 +58,12 @@ impl Shape {
     pub fn slice(self) -> (&'static str, f32, f32) {
         match self {
             Self::Panel | Self::Settings => ("lobby/RoundedBackground", 160., 160. / 4. * UNIT),
-            Self::Booth => ("studio/BoothMainBG", 16., 16. * UNIT),
+
             Self::Button => ("lobby/RoundedBackground", 160., 48.),
             Self::ItemOutline => ("studio/BigButtonOutline", 64., 19.),
             Self::BreedOutline => ("studio/BreedsBGOutline", 48., 23.),
-            Self::SpeciesOutline => ("studio/RoundedSquareOutline", 80., 25.),
+            Self::SceneOutline => ("studio/SceneCardOutline", 84., 17. + OUTLINE_MARGIN),
+            Self::SpeciesOutline => ("studio/RoundedSquareOutline", 72., 21.),
             Self::Outline => ("studio/RoundedBorderSmaller", 62., 26.),
             Self::Card => ("lobby/RoundedBackground", 160., 17.),
         }

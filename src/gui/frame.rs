@@ -2,6 +2,8 @@
 use super::{design::*, layout, message::*};
 use macroquad::prelude::*;
 
+pub(super) const WHEEL_SCALE: f32 = 1.12;
+pub(super) const HANDLE_WIDTH: f32 = 64.;
 pub(super) const MOVE_ICON: &str = "assets/ui/studio/BoothMoveIcon.png";
 pub(super) const EMOTE_HOVER: &str = "assets/ui/studio/EmoteWheelHover.png";
 
@@ -39,7 +41,7 @@ impl Hit {
         let v = p - center;
         let angle = v.x.atan2(-v.y) / std::f32::consts::FRAC_PI_4;
         let sector = angle.round().rem_euclid(8.) as usize;
-        (105.0..=210.0).contains(&v.length())
+        (105.0..=210.0).contains(&(v.length() / WHEEL_SCALE))
             && (angle - angle.round()).abs() < 0.45
             && sector == index
     }
@@ -63,6 +65,7 @@ pub(super) enum List {
     Items,
     Animals,
     Breeds,
+    Transform,
     Settings,
 }
 #[derive(Clone, Copy)]
@@ -88,7 +91,7 @@ struct Offset {
     target: f32,
 }
 #[derive(Default)]
-pub(super) struct Offsets([Offset; 9]);
+pub(super) struct Offsets([Offset; 10]);
 impl Offsets {
     pub fn get(&self, id: List) -> f32 {
         self.0[id as usize].pos
@@ -162,8 +165,8 @@ impl Frame {
         if self.modal {
             color.a = if s == Shape::Settings { 0.86 } else { 0.95 };
         }
-        if s == Shape::Booth {
-            color = Color { a: 0.91, ..INK };
+        if s == Shape::Settings {
+            color.a = 0.86;
         }
         self.shape(r, s, color);
     }
@@ -271,29 +274,45 @@ impl Frame {
     }
     pub fn slider(&mut self, r: Rect, name: &str, field: Field, value: f32, min: f32, max: f32) {
         let t = ((value - min) / (max - min)).clamp(0., 1.);
-        self.label(
-            Rect { h: r.h - 10., ..r },
-            format!("{name}   {value:.2}"),
-            SMALL,
-            self.palette.text,
+        self.shape(r, Shape::Button, color_u8!(56, 59, 62, 245));
+        let label_width = 90.;
+        self.left(
+            Rect::new(r.x + 14., r.y, label_width - 18., r.h),
+            name,
+            BODY,
+            WHITE,
         );
-        let track = Rect::new(r.x, r.bottom() - GAP, r.w, GAP);
-        self.shape(track, Shape::Button, self.palette.control);
+        let track = Rect::new(
+            r.x + label_width,
+            r.y + 3.,
+            r.w - label_width - 3.,
+            r.h - 6.,
+        );
+        self.shape(track, Shape::Button, CONTROL);
+        let rail = layout::inset(track, 3.);
+        let dx = (rail.w - HANDLE_WIDTH) * t;
         self.shape(
             Rect {
-                w: t * r.w,
-                ..track
+                w: dx + HANDLE_WIDTH,
+                ..rail
             },
             Shape::Button,
-            MINT,
+            color_u8!(206, 209, 211, 255),
         );
-        self.shape(
-            Rect::new(r.x + t * r.w - 6., track.y - 2., 12., 12.),
-            Shape::Button,
-            self.palette.text,
-        );
+        let handle = Rect {
+            x: rail.x + dx,
+            w: HANDLE_WIDTH,
+            ..rail
+        };
+        self.shape(handle, Shape::Button, WHITE);
+        let text = match field {
+            Field::Level => format!("{value:.0}"),
+            Field::Shadow => format!("{:.0}%", value * 100.),
+            _ => format!("{value:.2}"),
+        };
+        self.label(handle, text, BODY, INK);
         self.hits.push(Hit {
-            rect: r,
+            rect: track,
             msg: Msg::Adjust(field),
             slider: Some(t),
             outline: None,

@@ -241,11 +241,6 @@ impl Style {
                 return self.category(next, offsets);
             }
             Msg::Cycle(n) => c.cycle_outfit(n),
-            Msg::Pose(n) if self.tab != 0 => {
-                c.cycle_animation(n);
-                self.textures = PreviewTextures::start([c, &mut self.lab_animal])?;
-                return Ok(());
-            }
             _ => return Ok(()),
         }
         let target = b

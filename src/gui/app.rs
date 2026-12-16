@@ -35,6 +35,7 @@ pub(super) struct App {
     pub languages: Arc<Vec<String>>,
     initial_vsync: bool,
     pub hub: Hub,
+    pub tint_memory: [f32; 2],
     pub studio: Studio,
     pub offsets: Offsets,
     pub input: NativeInput,
@@ -62,6 +63,7 @@ impl App {
             prefs,
             languages: b.characters[0].wardrobe().available_languages.clone(),
             hub: Hub::default(),
+            tint_memory: [0.; 2],
             studio: Studio::default(),
             offsets: Offsets::default(),
             input: NativeInput::default(),
@@ -88,13 +90,14 @@ impl App {
                 &self.prefs,
                 &self.languages,
                 self.initial_vsync,
+                &self.studio,
                 &self.offsets,
             );
         } else {
             match &self.screen {
                 Screen::Hub => self.hub.view(&mut f, &self.offsets),
                 Screen::Wardrobe(s) => s.view(&mut f, &self.offsets),
-                Screen::Studio => self.studio.view(&mut f, b, &self.prefs, &self.offsets),
+                Screen::Studio => self.studio.view(&mut f, b, &self.offsets),
                 Screen::Hidden => {}
             }
             if self.modal == Modal::Outfit
@@ -102,7 +105,14 @@ impl App {
             {
                 style.summary(&mut f);
             } else {
-                dialogs::view(&mut f, b, self.modal, &self.offsets, self.quitting);
+                dialogs::view(
+                    &mut f,
+                    b,
+                    self.modal,
+                    &self.offsets,
+                    self.quitting,
+                    self.tint_memory,
+                );
             }
         }
         if let Some(text) = status {
@@ -117,6 +127,10 @@ impl App {
     }
     fn tick(&mut self, b: &mut Booth) -> Result<(), String> {
         let dt = get_frame_time().min(0.1);
+        self.studio.encoder.poll(
+            self.modal == Modal::Settings(Page::Output)
+                || (self.studio.mode == Mode::Capture && self.studio.format == Format::Gif),
+        );
         if let Some(result) = self.job.poll() {
             match result {
                 Ok(done) => self.complete(b, done)?,
@@ -205,7 +219,7 @@ impl App {
             .or_else(|| self.router.route(f, &mut self.offsets));
         if let Some((msg, t)) = event {
             self.studio.drag = Drag::Idle;
-            if !matches!(msg, Msg::Adjust(_)) {
+            if !matches!(msg, Msg::Adjust(_) | Msg::PickTint(..)) {
                 audio::click();
             }
             if msg == Msg::Dress {
@@ -243,8 +257,6 @@ impl App {
             }
             Screen::Wardrobe(ref s) if s.in_detail() => None,
             Screen::Wardrobe(_) => [
-                (KeyCode::Left, Msg::Pose(-1)),
-                (KeyCode::Right, Msg::Pose(1)),
                 (KeyCode::Q, Msg::Cycle(-1)),
                 (KeyCode::E, Msg::Cycle(1)),
                 (KeyCode::Backspace, Msg::Clear),

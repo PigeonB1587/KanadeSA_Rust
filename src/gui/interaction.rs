@@ -7,6 +7,7 @@ enum Gesture {
     Idle,
     Press(Vec2, Option<Msg>, Option<Scroll>),
     Scrolling(Vec2, Scroll),
+    Tint(bool),
     Slider(Rect, Msg),
 }
 #[derive(Default)]
@@ -19,7 +20,7 @@ pub(super) struct Router {
 }
 pub(super) type Event = (Msg, f32);
 fn navigable(msg: Msg) -> bool {
-    !matches!(msg, Msg::Item(_) | Msg::Species(_))
+    !matches!(msg, Msg::Item(_) | Msg::Species(_) | Msg::PickTint(..))
 }
 impl Router {
     pub fn focus(&self) -> Option<Msg> {
@@ -159,9 +160,36 @@ impl Router {
         if is_mouse_button_pressed(MouseButton::Left) {
             self.focus = None;
             self.gesture = match hit {
-                Some(h) if h.slider.is_some() => Gesture::Slider(h.rect, h.msg),
+                Some(h) if matches!(h.msg, Msg::PickTint(..)) => {
+                    Gesture::Tint(matches!(h.msg, Msg::PickTint(true, ..)))
+                }
+                Some(h) if h.slider.is_some() => {
+                    let mut travel = h.rect;
+                    travel.x += 3. + HANDLE_WIDTH * 0.5;
+                    travel.w -= 6. + HANDLE_WIDTH;
+                    let offset = pos.x - (travel.x + h.slider.unwrap_or_default() * travel.w);
+                    if offset.abs() <= HANDLE_WIDTH * 0.5 {
+                        travel.x += offset;
+                    }
+                    Gesture::Slider(travel, h.msg)
+                }
                 _ => Gesture::Press(pos, msg, list),
             };
+        }
+        if let Gesture::Tint(hue) = self.gesture {
+            if !is_mouse_button_down(MouseButton::Left) {
+                self.gesture = Gesture::Idle;
+            }
+            let rect = f
+                .hits
+                .iter()
+                .find(|h| h.msg == Msg::PickTint(hue, 0, 0))?
+                .rect;
+            let uv = ((pos - rect.point()) / rect.size()).clamp(Vec2::ZERO, Vec2::ONE) * 65535.;
+            return Some((
+                Msg::PickTint(hue, uv.x.round() as u16, uv.y.round() as u16),
+                0.,
+            ));
         }
         if is_mouse_button_released(MouseButton::Left) {
             if let Gesture::Press(start, pressed, _) = std::mem::take(&mut self.gesture)

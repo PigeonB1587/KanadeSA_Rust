@@ -86,6 +86,8 @@ pub(super) enum Msg {
     Set(Setting),
     Prompt(Prompt),
     Refresh,
+    ProbeEncoder,
+    ResetOutput,
     Select(usize),
     Open,
     Save,
@@ -105,6 +107,7 @@ pub(super) enum Msg {
     Preset(Action),
     Pause,
     Loop,
+    PickTint(bool, u16, u16),
     Adjust(Field),
     Gear(usize),
     UseConfigured,
@@ -123,6 +126,5 @@ pub(super) enum Msg {
     LabPage(bool),
     Item(usize),
     Clear,
-    Pose(isize),
     Cycle(isize),
 }

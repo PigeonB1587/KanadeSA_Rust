@@ -18,6 +18,9 @@ impl App {
                 })?;
             }
             Msg::Gif => {
+                if let Some(reason) = self.studio.encoder.blocker() {
+                    return Err(reason.into());
+                }
                 let options = Options {
                     width: w,
                     height: h,

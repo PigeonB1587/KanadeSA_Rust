@@ -208,7 +208,7 @@ impl App {
         self.offsets
             .set(List::Backgrounds, b.background.saturating_sub(1));
         self.offsets
-            .set(List::Actors, b.selected.unwrap_or(0).saturating_sub(9));
+            .set(List::Actors, b.selected.unwrap_or(0).saturating_sub(9) * 48);
         self.prepare = true;
         self.apply_preferences(b);
     }

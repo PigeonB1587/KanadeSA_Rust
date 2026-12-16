@@ -133,6 +133,9 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2, focus: Option<Msg
         .rev()
         .find(|h| h.contains(p) && h.slider.is_none())
     {
+        if matches!(h.msg, Msg::PickTint(..)) {
+            return;
+        }
         let r = h.rect;
         if let Some(i) = h.outline
             && let Paint::Shape(_, color) = &mut f.paint[i].1
@@ -146,7 +149,7 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2, focus: Option<Msg
             style.info(f, i);
             return;
         }
-        if matches!(h.msg, Msg::Species(_)) {
+        if matches!(h.msg, Msg::Species(_) | Msg::Scene(_)) {
             return;
         }
         if let Msg::Gear(i) = h.msg {
@@ -156,7 +159,7 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2, focus: Option<Msg
                 }
                 return;
             }
-            f.shape(layout::inset(r, -OUTLINE_MARGIN), Shape::ItemOutline, WHITE);
+
             return;
         }
         let down = is_mouse_button_down(MouseButton::Left);

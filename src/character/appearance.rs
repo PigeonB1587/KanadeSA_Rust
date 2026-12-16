@@ -117,15 +117,6 @@ impl Character {
 }
 
 impl Character {
-    pub fn cycle_animation(&mut self, direction: isize) {
-        let i = Action::ALL
-            .iter()
-            .position(|a| *a == self.animation.action)
-            .unwrap_or(0);
-        let next = (i as isize + direction).rem_euclid(Action::ALL.len() as isize) as usize;
-        self.set_action(Action::ALL[next]);
-    }
-
     pub fn name(&self) -> &str {
         self.wardrobe.character_name()
     }

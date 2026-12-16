@@ -34,7 +34,24 @@ impl App {
                 }
             }
             Msg::Back => self.back(),
+            Msg::PickTint(hue, x, y) if self.modal == Modal::Color => {
+                if let Some(c) = b.selected_mut() {
+                    super::dialogs::tint::pick(
+                        &mut c.placement.color,
+                        &mut self.tint_memory,
+                        hue,
+                        x,
+                        y,
+                    );
+                }
+            }
             Msg::Dialog(m) => {
+                if m == Modal::Color
+                    && let Some(c) = b.selected()
+                {
+                    let [h, s, _] = super::dialogs::tint::hsv(c.placement.color, [0.; 2]);
+                    self.tint_memory = [h, s];
+                }
                 if matches!(m, Modal::Settings(_)) && self.modal != m {
                     self.offsets.set(List::Settings, 0);
                 }
@@ -47,6 +64,15 @@ impl App {
             }
             Msg::Prompt(p) => self.prompt(b, p),
             Msg::Refresh => self.refresh()?,
+            Msg::ProbeEncoder => self.studio.encoder.start(),
+            Msg::ResetOutput => {
+                let defaults = crate::preferences::Preferences::default();
+                self.prefs.photo_longest = defaults.photo_longest;
+                self.prefs.gif_longest = defaults.gif_longest;
+                self.prefs.gif_fps = defaults.gif_fps;
+                self.prefs.gif_colors = defaults.gif_colors;
+                notifications::success("已恢复默认输出参数");
+            }
             Msg::Select(i) => self.select(i)?,
             Msg::Open => self.open()?,
             Msg::Save | Msg::SaveLeave => self.save(b, msg == Msg::SaveLeave, None)?,
@@ -76,7 +102,6 @@ impl App {
             | Msg::Category(_)
             | Msg::Species(_)
             | Msg::Item(_)
-            | Msg::Pose(_)
             | Msg::Clear
             | Msg::Cycle(_) => {
                 if let Screen::Wardrobe(s) = &mut self.screen {
@@ -84,6 +109,13 @@ impl App {
                 }
             }
             Msg::Photo | Msg::Gif | Msg::Psd | Msg::Layers => self.output(b, msg)?,
+            Msg::Adjust(Field::Tint(_)) => {
+                self.edit_scene(b, msg, t)?;
+                if let Some(c) = b.selected() {
+                    let [h, s, _] = super::dialogs::tint::hsv(c.placement.color, self.tint_memory);
+                    self.tint_memory = [h, s];
+                }
+            }
             _ => self.edit_scene(b, msg, t)?,
         }
         Ok(())
@@ -123,7 +155,7 @@ impl App {
             Msg::Add => {
                 b.add_or_restore()?;
                 self.offsets
-                    .set(List::Actors, b.active_count().saturating_sub(10));
+                    .set(List::Actors, b.active_count().saturating_sub(10) * 48);
             }
             Msg::Delete => {
                 b.remove();
@@ -179,7 +211,9 @@ impl App {
             };
             c.use_weapon(id.as_deref())?;
         }
-        self.modal = Modal::Closed;
+        if self.modal != Modal::Equipment {
+            self.modal = Modal::Closed;
+        }
         Ok(())
     }
 }

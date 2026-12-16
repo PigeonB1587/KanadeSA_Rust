@@ -88,12 +88,12 @@ impl Renderer {
         Ok(Self {
             masks: [
                 mask(Shape::Panel)?,
-                mask(Shape::Booth)?,
                 mask(Shape::Button)?,
                 mask(Shape::Outline)?,
                 mask(Shape::ItemOutline)?,
                 mask(Shape::BreedOutline)?,
                 mask(Shape::SpeciesOutline)?,
+                mask(Shape::SceneOutline)?,
             ],
             blur,
             clip,
@@ -135,7 +135,7 @@ impl Renderer {
         let y = [r.y, r.y + k, r.bottom() - k, r.bottom()];
         let u = [0., border, tex.width() - border, tex.width()];
         let v = [0., border, tex.height() - border, tex.height()];
-        let blurred = matches!(s, Shape::Booth | Shape::Panel | Shape::Settings);
+        let blurred = matches!(s, Shape::Panel | Shape::Settings);
         if blurred {
             let size = layout::size();
             let radius = if s == Shape::Settings { 4. } else { 3. };
@@ -234,7 +234,8 @@ impl Renderer {
         if let Some(r) = focus {
             let b = layout::inset(r, -OUTLINE_MARGIN);
             let shape = match f.hits.iter().find(|h| h.rect == r).map(|h| h.msg) {
-                Some(super::message::Msg::Gear(_)) => Shape::ItemOutline,
+                Some(super::message::Msg::Gear(_)) => Shape::SceneOutline,
+                Some(super::message::Msg::Scene(_)) => Shape::SceneOutline,
                 Some(super::message::Msg::Select(_)) => Shape::SpeciesOutline,
                 _ => Shape::Outline,
             };

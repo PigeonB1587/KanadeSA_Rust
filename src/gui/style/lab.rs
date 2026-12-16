@@ -176,7 +176,9 @@ impl Style {
             let c = &w.characters[index];
             let rarity = rarity::lookup(&c.inventory_id);
             let footer = Rect::new(tile.x, tile.bottom() - FOOT_H, tile.w, FOOT_H);
-            let image = Rect { h: tile.w, ..tile };
+            // The original footer overlaps the bottom of a full-width square.
+            let side = footer.y - tile.y;
+            let image = Rect::new(tile.center().x - side * 0.5, tile.y, side, side);
             f.art(tile, "assets/ui/studio/BreedsBG.png", rarity.color(), 0.);
             if let Some(pattern) = rarity.premium_pattern() {
                 f.thumbnail(image, format!("assets/{pattern}"), 15.);
@@ -189,8 +191,8 @@ impl Style {
                     w: footer.w - 10.,
                     ..footer
                 },
-                &c.spine_base_skin,
-                13,
+                self.name(index),
+                BODY,
                 WHITE,
             );
             if self.current == index {

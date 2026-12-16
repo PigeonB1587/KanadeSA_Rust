@@ -1,3 +1,4 @@
+pub(super) mod tint;
 use super::{design::*, frame::*, message::*};
 use crate::{booth::Booth, wardrobe::Wardrobe};
 use macroquad::prelude::*;
@@ -6,7 +7,14 @@ fn menu_row(panel: Rect, index: usize) -> Rect {
     row(panel, 58. + index as f32 * 43.)
 }
 
-pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bool) {
+pub(super) fn view(
+    f: &mut Frame,
+    b: &Booth,
+    m: Modal,
+    o: &Offsets,
+    quitting: bool,
+    memory: [f32; 2],
+) {
     match m {
         Modal::Project => {
             let r = f.compact_dialog(346., 284.);
@@ -70,21 +78,7 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
         }
         Modal::Color => {
             if let Some(c) = b.selected() {
-                let r = f.dialog(400., 376.);
-                let [red, green, blue, a] = c.placement.color;
-                f.title(row(r, 12.), "人物颜色");
-                f.shape(row(r, 58.), Shape::Button, Color::new(red, green, blue, a));
-                for (i, name) in ["红", "绿", "蓝", "透明度"].into_iter().enumerate() {
-                    f.slider(
-                        row(r, 108. + i as f32 * 48.),
-                        name,
-                        Field::Tint(i),
-                        c.placement.color[i],
-                        0.,
-                        1.,
-                    );
-                }
-                f.button(row(r, 316.), "完成", Msg::Back, Tone::Primary);
+                tint::view(f, c.placement.color, memory);
             }
         }
         Modal::Equipment | Modal::Emote => {
@@ -96,32 +90,24 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
     }
 }
 fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
-    let r = if emotes {
-        f.begin_modal();
-        let r = super::layout::center(f.size, 774., 536.);
-        f.panels.push(r);
-        f.shape(r, Shape::Panel, color_u8!(23, 27, 32, 158));
-        r
-    } else {
-        f.dialog(774., 600.)
-    };
+    if !emotes {
+        equipment(f, w, o);
+        return;
+    }
+    f.begin_modal();
+    let r = super::layout::center(f.size, 842., 594.);
+    f.panels.push(r);
+    f.shape(r, Shape::Panel, color_u8!(23, 27, 32, 158));
     let catalog = &w.equipment_catalog;
-    f.title(
-        row(r, 16.),
-        if emotes {
-            "表情动作"
-        } else {
-            "人物装备"
-        },
-    );
+    f.title(row(r, 16.), "表情动作");
     f.button(
         Rect::new(r.right() - 135., r.y + 18., 108., ROW),
         "Esc   返回",
         Msg::Back,
         Tone::Plain,
     );
-    let area = Rect::new(r.x + 36., r.y + 74., 702., 440.);
-    if emotes {
+    let area = Rect::new(r.x + 36., r.y + 74., r.w - 72., 498.);
+    {
         let first = o.get(List::Gear) as usize;
         wheel(f, w, area.center(), first);
         let page = format!("{} / {}", first / 8 + 1, catalog.emotes.len().div_ceil(8));
@@ -138,55 +124,98 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
                 first + 8 < catalog.emotes.len()
             };
             f.button(
-                Rect::new(area.x + 599. * i as f32, area.center().y, 88., ROW),
+                Rect::new(
+                    area.x + (area.w - 88.) * i as f32,
+                    area.center().y - ROW / 2.,
+                    88.,
+                    ROW,
+                ),
                 if i == 0 { "上一页" } else { "下一页" },
                 Msg::Cycle(dir),
                 if can { Tone::Plain } else { Tone::Disabled },
             );
         }
-    } else {
-        let gear = catalog.booth_weapons(&w.equipment);
-        let window = f.list(List::Gear, area, gear.len(), 108., 6, o);
-        let first = window.first;
-        for (i, e) in gear.iter().enumerate().skip(first).take(window.count) {
-            let tile = Rect::new(
-                area.x + ((i - first) % 6) as f32 * 114.,
-                area.y + ((i - first) / 6) as f32 * 108. - window.shift,
-                108.,
-                102.,
-            );
-            let active = w.equipment.weapon.as_ref() == Some(&e.id);
-            f.shape(
-                tile,
-                Shape::Button,
-                if active { SELECTION } else { f.palette.control },
-            );
-            f.image(Rect { h: 72., ..tile }, format!("@{}", e.icon));
-            f.label(
-                Rect {
-                    y: tile.y + 72.,
-                    h: 28.,
-                    ..tile
-                },
-                w.display_name(&e.id),
-                SMALL,
-                if active { ON_SELECTION } else { f.palette.text },
-            );
-            f.hit(tile, Msg::Gear(i));
-        }
-        f.end_list(window);
     }
-    if !emotes {
-        f.button(
-            Rect::new(r.center().x - 154., r.bottom() - 58., 308., ROW),
-            "空手",
-            Msg::UseConfigured,
-            Tone::Primary,
+}
+fn equipment(f: &mut Frame, w: &Wardrobe, o: &Offsets) {
+    // Keep the live canvas visible while swapping equipment.
+    f.paint.clear();
+    f.move_marker = None;
+    f.begin_modal();
+    f.paint.pop();
+    let bounds = Rect::new(38., 30., 386., f.size.y - 60.);
+    f.panel(bounds, Shape::Settings);
+    f.left(
+        Rect::new(bounds.x + 22., bounds.y + 16., 220., 40.),
+        "人物装备",
+        TITLE,
+        WHITE,
+    );
+    f.button(
+        Rect::new(bounds.right() - 130., bounds.y + 18., 110., 36.),
+        "空手",
+        Msg::UseConfigured,
+        selected(w.equipment.weapon.is_none()),
+    );
+    let grid = Rect::new(
+        bounds.x + 14.,
+        bounds.y + 68.,
+        bounds.w - 28.,
+        bounds.h - 88.,
+    );
+    let gear = w.equipment_catalog.booth_weapons(&w.equipment);
+    let window = f.list(List::Gear, grid, gear.len(), 68., 1, o);
+    for (j, e) in gear
+        .iter()
+        .skip(window.first)
+        .take(window.count)
+        .enumerate()
+    {
+        let i = window.first + j;
+        let tile = Rect::new(
+            grid.x + 6.,
+            grid.y + 5. + j as f32 * 68. - window.shift,
+            grid.w - 12.,
+            58.,
         );
+        let active = w.equipment.weapon.as_ref() == Some(&e.id);
+        f.shape(tile, Shape::Card, if active { SELECTION } else { CONTROL });
+        f.image(
+            Rect::new(tile.x + 10., tile.y + 2., 62., 54.),
+            format!("@{}", e.icon),
+        );
+        f.left(
+            Rect::new(tile.x + 84., tile.y, tile.w - 126., tile.h),
+            w.display_name(&e.id),
+            BODY,
+            WHITE,
+        );
+        if active {
+            f.image(
+                Rect::new(tile.right() - 34., tile.y + 18., 22., 22.),
+                "assets/ui/studio/NewMenuMilestonesDetailsCheckmark.png",
+            );
+        }
+        f.tile_hit(tile, Msg::Gear(i), Shape::SceneOutline);
     }
+    f.end_list(window);
+    f.button(
+        Rect::new(f.size.x - 172., f.size.y - 74., 134., 44.),
+        "Esc   返回",
+        Msg::Back,
+        Tone::Plain,
+    );
 }
 fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
     use std::f32::consts::FRAC_PI_4;
+    let scaled_rect = |p: Vec2, w: f32, h: f32| {
+        Rect::new(
+            p.x - w * WHEEL_SCALE / 2.,
+            p.y - h * WHEEL_SCALE / 2.,
+            w * WHEEL_SCALE,
+            h * WHEEL_SCALE,
+        )
+    };
     let mut slices = Vec::with_capacity(8);
     for (i, e) in w
         .equipment_catalog
@@ -198,11 +227,11 @@ fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
     {
         let a = (i - first) as f32 * FRAC_PI_4;
         let axis = vec2(a.sin(), -a.cos());
-        let pos = center + axis * 154.;
-        let r = Rect::new(pos.x - 54., pos.y - 50., 108., 100.);
-        let bg = center + axis * 157.;
+        let pos = center + axis * (154. * WHEEL_SCALE);
+        let r = scaled_rect(pos, 108., 100.);
+        let bg = center + axis * (157. * WHEEL_SCALE);
         let tint = super::style::emote_color(&e.id);
-        let shape = Rect::new(bg.x - 73., bg.y - 53., 146., 106.);
+        let shape = scaled_rect(bg, 146., 106.);
         let backing = f.paint.len();
         f.art(shape, "assets/ui/studio/EmoteWheelBackingMask.png", tint, a);
         let highlight = f.paint.len();
@@ -223,9 +252,9 @@ fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
     }
     let caption = f.paint.len();
     f.label(
-        Rect::new(center.x - 99., center.y - ROW * 0.5, 198., ROW),
+        Rect::new(center.x - 110., center.y - ROW * 0.5, 220., ROW),
         "选择表情",
-        BODY,
+        TITLE,
         f.palette.text,
     );
     f.emote_wheel = Some(EmoteWheel { caption, slices });

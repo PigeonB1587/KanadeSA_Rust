@@ -6,56 +6,76 @@ use crate::{
 
 pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &Offsets) {
     let n = b.active_count();
-    let rows = n.clamp(1, 10);
-    let r = Rect {
-        h: 98. + rows as f32 * 42.,
+    let bounds = Rect {
+        h: 112. + n.clamp(1, 10) as f32 * 48.,
         ..area
     };
-    f.panel(r, Shape::Booth);
-    f.title(row(r, GAP), "人物");
-    f.button(row(r, 46.), "＋  添加人物", Msg::Add, Tone::Plain);
-    let window = f.list(
-        List::Actors,
-        Rect {
-            y: r.y + 86.,
-            h: r.h - 94.,
-            ..r
-        },
-        n,
-        42.,
-        1,
-        o,
-    );
-    for (i, c) in b
+    let r = panel(f, bounds, &format!("人物   ·   {n}"));
+    f.button(row(r, 56.), "＋  添加人物", Msg::Add, Tone::Plain);
+    let list = Rect {
+        h: bounds.h - 112.,
+        ..row(r, 96.)
+    };
+    let window = f.list(List::Actors, list, n, 48., 1, o);
+    for (j, c) in b
         .characters
         .iter()
         .take(n)
-        .enumerate()
         .skip(window.first)
         .take(window.count)
+        .enumerate()
     {
-        f.button(
-            row(r, 88. + (i - window.first) as f32 * 42. - window.shift),
-            c.name(),
-            Msg::Actor(i),
-            selected(b.selected == Some(i)),
+        let i = window.first + j;
+        let cell = Rect::new(
+            list.x,
+            list.y + 4. + j as f32 * 48. - window.shift,
+            list.w,
+            40.,
         );
+        f.shape(
+            cell,
+            Shape::Button,
+            if b.selected == Some(i) {
+                SELECTION
+            } else {
+                CONTROL
+            },
+        );
+        let animal = &c.wardrobe().characters[c.wardrobe().current_character];
+        f.thumbnail(
+            Rect::new(cell.x + 7., cell.y + 4., 32., 32.),
+            format!("@{}", animal.icon),
+            16.,
+        );
+        f.left(
+            Rect {
+                x: cell.x + 48.,
+                w: cell.w - 60.,
+                ..cell
+            },
+            c.name(),
+            BODY,
+            WHITE,
+        );
+        f.hit(cell, Msg::Actor(i));
     }
     f.end_list(window);
     let Some(c) = b.selected() else {
-        f.label(row(r, 88.), "画面中还没有人物", SMALL, f.palette.muted);
+        f.label(list, "画面中还没有人物", SMALL, f.palette.muted);
         return;
     };
-    let r = Rect::new(f.size.x - EDGE - PANEL - GAP, TOP, PANEL + GAP, 586.);
-    f.panel(r, Shape::Booth);
-    f.title(row(r, GAP), "编辑人物");
-    f.button(
-        row(r, 46.),
-        format!("换装   ·   {}", c.name()),
-        Msg::Dress,
-        Tone::Accent,
+    let height = match section {
+        Section::Motion => 580.,
+        Section::Transform => area.h.min(710.),
+        Section::Pet => 420.,
+    };
+    let r = panel(
+        f,
+        Rect::new(f.size.x - area.x - 332., area.y, 332., height),
+        c.name(),
     );
-    for (i, (name, m)) in [
+    f.button(row(r, 56.), "进入更衣室", Msg::Dress, Tone::Accent);
+    for (i, (name, msg)) in [
         ("镜像", Msg::Mirror),
         ("装备", Msg::Dialog(Modal::Equipment)),
         ("表情", Msg::Dialog(Modal::Emote)),
@@ -63,12 +83,7 @@ pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &O
     .into_iter()
     .enumerate()
     {
-        f.button(
-            Rect::new(r.x + PAD + i as f32 * 60., r.y + 86., 57., ROW),
-            name,
-            m,
-            Tone::Plain,
-        );
+        f.button(column(r, 98., i, 3), name, msg, Tone::Plain);
     }
     for (i, (name, s)) in [
         ("动作", Section::Motion),
@@ -79,7 +94,7 @@ pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &O
     .enumerate()
     {
         f.button(
-            Rect::new(r.x + PAD + i as f32 * 60., r.y + 128., 57., ROW),
+            column(r, 148., i, 3),
             name,
             Msg::Section(s),
             selected(s == section),
@@ -87,35 +102,38 @@ pub(super) fn view(f: &mut Frame, b: &Booth, area: Rect, section: Section, o: &O
     }
     match section {
         Section::Motion => motion(f, r, c),
-        Section::Transform => transform(f, r, c),
+        Section::Transform => transform(f, r, c, o),
         Section::Pet => pet(f, r, c),
     }
+}
+fn control_row(r: Rect, y: f32) -> Rect {
+    let h = 48.;
+    Rect { h, ..row(r, y) }
 }
 fn motion(f: &mut Frame, r: Rect, c: &Character) {
     let names = [
         "闲置动作",
         "奔跑",
-        "蹑爪蹑掌（潜行）",
-        "潜行（移动中）",
+        "原地潜行",
+        "移动潜行",
         "跳滚",
-        "跳滚（后退）",
+        "后退跳滚",
         "跳伞",
         "下落",
         "表情动作",
     ];
     for (i, (a, name)) in Action::ALL.into_iter().zip(names).enumerate() {
+        let y = 198. + (i / 2) as f32 * 42.;
+        let rect = if i + 1 == names.len() {
+            row(r, y)
+        } else {
+            column(r, y, i % 2, 2)
+        };
         f.button(
-            Rect {
-                h: 28.,
-                ..row(r, 172. + i as f32 * 30.)
-            },
+            rect,
             name,
             Msg::Preset(a),
-            if a == c.animation.action {
-                Tone::Primary
-            } else {
-                Tone::Plain
-            },
+            selected(a == c.animation.action),
         );
     }
     let Some(t) = c.animation.tracks.get(c.animation.control_track) else {
@@ -123,7 +141,7 @@ fn motion(f: &mut Frame, r: Rect, c: &Character) {
     };
     let duration = c.duration().max(0.001);
     f.slider(
-        row(r, 446.),
+        control_row(r, 410.),
         "进度",
         Field::Time,
         if t.looping {
@@ -134,12 +152,9 @@ fn motion(f: &mut Frame, r: Rect, c: &Character) {
         0.,
         duration,
     );
-    f.slider(row(r, 486.), "速度", Field::Speed, t.speed, 0., 4.);
+    f.slider(control_row(r, 468.), "速度", Field::Speed, t.speed, 0., 4.);
     f.button(
-        Rect {
-            w: 86.,
-            ..row(r, 536.)
-        },
+        column(r, 526., 0, 2),
         if c.animation.paused {
             "播放"
         } else {
@@ -149,14 +164,27 @@ fn motion(f: &mut Frame, r: Rect, c: &Character) {
         Tone::Plain,
     );
     f.button(
-        Rect::new(r.x + 104., r.y + 536., 86., ROW),
+        column(r, 526., 1, 2),
         "循环",
         Msg::Loop,
         selected(t.looping),
     );
 }
-fn transform(f: &mut Frame, r: Rect, c: &Character) {
+fn transform(f: &mut Frame, r: Rect, c: &Character, o: &Offsets) {
     let p = &c.placement;
+    let pitch = 58.;
+    let list = f.list(
+        List::Transform,
+        Rect {
+            y: r.y + 192.,
+            h: r.h - 246.,
+            ..r
+        },
+        8,
+        pitch,
+        1,
+        o,
+    );
     for (i, (name, key, v, min, max)) in [
         ("左右", Field::X, p.position[0], -8.88, 8.88),
         ("远近", Field::Depth, p.position[1], -5., 4.5),
@@ -174,18 +202,28 @@ fn transform(f: &mut Frame, r: Rect, c: &Character) {
         ("等级", Field::Level, c.level as f32, 0., 999.),
     ]
     .into_iter()
+    .skip(list.first)
+    .take(list.count)
     .enumerate()
     {
-        f.slider(row(r, 170. + i as f32 * 40.), name, key, v, min, max);
+        f.slider(
+            control_row(r, 196. + i as f32 * pitch - list.shift),
+            name,
+            key,
+            v,
+            min,
+            max,
+        );
     }
+    f.end_list(list);
     f.button(
-        row(r, 498.),
+        column(r, r.h - 54., 0, 2),
         "调整颜色",
         Msg::Dialog(Modal::Color),
         Tone::Plain,
     );
     f.button(
-        row(r, 538.),
+        column(r, r.h - 54., 1, 2),
         "移除人物",
         Msg::Dialog(Modal::Delete),
         Tone::Accent,
@@ -194,13 +232,13 @@ fn transform(f: &mut Frame, r: Rect, c: &Character) {
 fn pet(f: &mut Frame, r: Rect, c: &Character) {
     let p = &c.placement;
     f.button(
-        row(r, 180.),
+        row(r, 198.),
         "宠物镜像",
         Msg::PetMirror,
         selected(!p.pet_face_right),
     );
     f.button(
-        row(r, 226.),
+        row(r, 240.),
         if p.pet_reference == ReferenceFrame::World {
             "位置固定在场景"
         } else {
@@ -210,7 +248,7 @@ fn pet(f: &mut Frame, r: Rect, c: &Character) {
         Tone::Plain,
     );
     f.slider(
-        row(r, 280.),
+        control_row(r, 294.),
         "左右",
         Field::PetX,
         p.pet_position[0],
@@ -218,7 +256,7 @@ fn pet(f: &mut Frame, r: Rect, c: &Character) {
         12.,
     );
     f.slider(
-        row(r, 332.),
+        control_row(r, 352.),
         "远近",
         Field::PetY,
         p.pet_position[1],

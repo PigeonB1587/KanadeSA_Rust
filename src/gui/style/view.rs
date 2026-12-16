@@ -260,7 +260,16 @@ impl Style {
                     CategoryKind::Emote => continue,
                     CategoryKind::Umbrella => "降落伞",
                     CategoryKind::Weapon if i == 6 => "近战外观",
-                    CategoryKind::Weapon => cat.label.trim_start_matches("Weapon-"),
+                    CategoryKind::Weapon => cat
+                        .entries
+                        .first()
+                        .map(|base| {
+                            w.display_name(&base.id)
+                                .trim_start_matches("默认")
+                                .trim_start_matches("預設")
+                                .trim_start()
+                        })
+                        .unwrap_or(&cat.label),
                 }
             };
             let cell = Rect::new(
