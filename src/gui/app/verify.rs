@@ -107,7 +107,14 @@ pub(crate) async fn verify(
     let mut ui = Loading::new()?;
     let mut app = App::new(b, Preferences::default());
     app.hub.load(crate::project::list()?, None);
-    for (width, height) in [(1280, 720), (1366, 768), (1500, 720)] {
+    for (width, height) in [
+        (1280, 720),
+        (1366, 768),
+        (1500, 720),
+        (1024, 768),
+        (960, 768),
+        (704, 768),
+    ] {
         request_new_screen_size(width as f32, height as f32);
         for _ in 0..4 {
             next_frame().await;
@@ -129,15 +136,29 @@ pub(crate) async fn verify(
             ("settings-display", Modal::Settings(Page::Display)),
             ("settings-studio", Modal::Settings(Page::Studio)),
             ("settings-output", Modal::Settings(Page::Output)),
+            ("exit-confirm", Modal::Leave),
             ("picker-weapons", Modal::Equipment),
             ("picker-emotes", Modal::Emote),
+            ("preview-sword", Modal::Closed),
             ("preview-umbrella", Modal::Closed),
             ("preview-gem", Modal::Closed),
             ("preview-hats", Modal::Closed),
             ("preview-other", Modal::Closed),
             ("preview-summary", Modal::Outfit),
         ] {
+            if width < 1280
+                && !matches!(
+                    name,
+                    "picker-emotes" | "preview-sword" | "preview-gem" | "preview-umbrella"
+                )
+            {
+                continue;
+            }
             app.modal = modal;
+            if modal == Modal::Emote {
+                app.offsets.set(List::Gear, 0);
+            }
+            app.quitting = name == "exit-confirm";
             app.offsets.set(
                 List::Settings,
                 if name == "settings-scroll" { 113 } else { 0 },
@@ -164,8 +185,41 @@ pub(crate) async fn verify(
                 b.draw_preview()?;
                 app.update(b, Msg::Dress, 0.)?;
             }
+            let equipment = if matches!(name, "preview-sword" | "preview-umbrella") {
+                let catalog = &b
+                    .selected()
+                    .ok_or("Missing equipment preview animal")?
+                    .wardrobe()
+                    .equipment_catalog;
+                let pair = if name == "preview-sword" {
+                    catalog
+                        .categories
+                        .iter()
+                        .enumerate()
+                        .find_map(|(category, c)| {
+                            c.entries
+                                .iter()
+                                .position(|e| e.id == "MeleeKatana")
+                                .map(|item| (category + 6, item))
+                        })
+                        .ok_or("Missing katana")?
+                } else {
+                    let category = catalog
+                        .categories
+                        .iter()
+                        .position(|c| matches!(c.kind, crate::equipment::CategoryKind::Umbrella))
+                        .ok_or("Missing umbrella category")?;
+                    (category + 6, 12)
+                };
+                Some(pair)
+            } else {
+                None
+            };
             for step in 0..if name == "preview-hats" { 76 } else { 36 } {
                 next_frame().await;
+                if modal == Modal::Emote && step == 20 {
+                    app.update(b, Msg::Cycle(1), 0.)?;
+                }
                 if name == "preview-other" && step == 8 {
                     let frame = app.frame(b, layout::size(), None);
                     let other = frame
@@ -182,6 +236,13 @@ pub(crate) async fn verify(
                 }
                 if let Screen::Wardrobe(s) = &mut app.screen {
                     s.tick(0.04)?;
+                    if let Some((category, item)) = equipment {
+                        if step == 8 {
+                            s.edit(b, Msg::Category(category), &mut app.offsets)?;
+                        } else if step == 16 {
+                            s.edit(b, Msg::Item(item), &mut app.offsets)?;
+                        }
+                    }
                     if step == 8 && name == "preview-hats" {
                         s.edit(b, Msg::Category(4), &mut app.offsets)?;
                         app.offsets.set(List::Items, 43);
@@ -196,6 +257,29 @@ pub(crate) async fn verify(
                 let mut f = app.frame(b, layout::size(), None);
                 app.motion.navigate(&mut f, &app.studio, &app.screen, 0.04);
                 app.motion.update(&mut f, 0.04);
+                if modal == Modal::Emote && matches!(step, 18 | 34) {
+                    let index = if step == 18 { 0 } else { 11 };
+                    let hit = f
+                        .hits
+                        .iter()
+                        .find(|h| h.msg == Msg::Gear(index))
+                        .ok_or("Missing emote wedge")?;
+                    let pos = hit.rect.center();
+                    if !hit.contains(pos) || f.hits.iter().any(|h| h.msg == Msg::UseConfigured) {
+                        return Err("Incorrect emote wheel hit targets".into());
+                    }
+                    feedback::pointer(&mut f, &app.screen, pos, None);
+                    let wheel = f.emote_wheel.as_ref().ok_or("Missing emote feedback")?;
+                    let w = b
+                        .selected()
+                        .ok_or("Missing emote picker animal")?
+                        .wardrobe();
+                    let expected = w.display_name(&w.equipment_catalog.emotes[index].id);
+                    if !matches!(&f.paint[wheel.caption].1, Paint::Text(name, ..) if *name == expected)
+                        || f.paint.iter().filter(|(_, p)| matches!(p, Paint::Image(key, c, ..) if key == EMOTE_HOVER && c.a > 0.)).count() != 1 {
+                        return Err("Incorrect localized emote hover feedback".into());
+                    }
+                }
                 if name == "preview-hats" && step == 34 {
                     let pos = f
                         .hits
@@ -204,9 +288,16 @@ pub(crate) async fn verify(
                         .ok_or("Missing hat tile")?
                         .rect
                         .center();
-                    feedback::pointer(&mut f, &app.screen, pos);
+                    feedback::pointer(&mut f, &app.screen, pos, None);
                 }
                 app.render(b, &mut ui, &f, fonts.each_ref())?;
+                if modal == Modal::Emote && matches!(step, 18 | 34) {
+                    let page = if step == 18 { 1 } else { 2 };
+                    crate::verification::screen(
+                        directory,
+                        &format!("emote-hover-page{page}-{width}x{height}"),
+                    )?;
+                }
                 if name == "preview-hats" && matches!(step, 10 | 34 | 38) {
                     let shot = match step {
                         10 => "slide",

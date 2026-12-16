@@ -16,8 +16,6 @@ fn lab_preview_has_its_own_unarmed_animal_and_lab_idle_track() {
     assert!(lab.preview_platform.is_none());
     assert!(dressing.preview_platform.is_some());
 
-    let dressing_stage = dressing.preview_stage_matrix(false);
-    let lab_stage = lab.preview_stage_matrix(true);
     lab.update(0.2);
     assert_eq!(
         lab.animation.tracks[0].current_clip.as_deref(),
@@ -36,15 +34,8 @@ fn lab_preview_has_its_own_unarmed_animal_and_lab_idle_track() {
             .any(|slot| slot.name.ends_with("pod_back"))
     );
     assert_eq!(dressing.animation.tracks[0].time, 0.);
-    assert_eq!(dressing_stage.x_axis, lab_stage.x_axis);
-    assert_eq!(dressing_stage.y_axis, lab_stage.y_axis);
-    let delta = lab_stage.w_axis - dressing_stage.w_axis;
-    assert!((delta.x - crate::gui::layout::PREVIEW_STAGE.x).abs() < 0.001);
-    assert_eq!(delta.y, 0.);
     dressing.choose(None, 1);
     lab.choose(None, dressing.wardrobe.current_character);
-    assert_eq!(dressing.preview_stage_matrix(false), dressing_stage);
-    assert_eq!(lab.preview_stage_matrix(true), lab_stage);
     assert_eq!(lab.skin_name(), dressing.skin_name());
     assert_eq!(
         lab.animation.tracks[0].current_clip.as_deref(),

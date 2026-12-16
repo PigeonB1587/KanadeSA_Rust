@@ -19,10 +19,13 @@ pub(super) struct Router {
 }
 pub(super) type Event = (Msg, f32);
 impl Router {
+    pub fn focus(&self) -> Option<Msg> {
+        self.focus
+    }
     pub fn focus_rect(&self, f: &Frame) -> Option<Rect> {
         f.hits
             .iter()
-            .find(|h| Some(h.msg) == self.focus)
+            .find(|h| Some(h.msg) == self.focus && !h.radial())
             .map(|h| h.rect)
     }
     fn sync(&mut self, f: &Frame) {
@@ -46,7 +49,7 @@ impl Router {
                 .find(|h| s.area.contains(h.rect.center()))
                 .map(|h| h.msg);
         }
-        if self.focus_rect(f).is_none() {
+        if !f.hits.iter().any(|h| Some(h.msg) == self.focus) {
             self.focus = None;
         }
     }
@@ -206,6 +209,17 @@ mod tests {
         assert_eq!(hit(Vec2::ZERO), None);
         assert_eq!(hit(vec2(-108., -108.)), None);
     }
+    #[test]
+    fn radial_focus_survives_sync_without_a_rectangular_outline() {
+        let mut frame = Frame::new(vec2(1280., 720.));
+        frame.begin_modal();
+        frame.wedge(Rect::default(), frame.size * 0.5, 8);
+        let mut router = Router::default();
+        router.sync(&frame);
+        assert_eq!(router.focus(), Some(Msg::Gear(8)));
+        assert_eq!(router.focus_rect(&frame), None);
+    }
+
     #[test]
     fn modal_traps_focus_skips_disabled_and_restores() {
         let mut base = Frame::new(vec2(1280., 720.));

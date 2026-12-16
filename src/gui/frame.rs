@@ -3,6 +3,7 @@ use super::{design::*, layout, message::*};
 use macroquad::prelude::*;
 
 pub(super) const MOVE_ICON: &str = "assets/ui/studio/BoothMoveIcon.png";
+pub(super) const EMOTE_HOVER: &str = "assets/ui/studio/EmoteWheelHover.png";
 
 #[derive(Clone)]
 pub(super) enum Paint {
@@ -20,6 +21,9 @@ pub(super) struct Hit {
     sector: Option<(Vec2, usize)>,
 }
 impl Hit {
+    pub fn radial(&self) -> bool {
+        self.sector.is_some()
+    }
     pub fn translate(&mut self, delta: Vec2) {
         self.rect.x += delta.x;
         self.rect.y += delta.y;
@@ -117,6 +121,7 @@ pub(super) struct Window {
     hit: usize,
 }
 pub(super) struct Frame {
+    pub emote_wheel: Option<EmoteWheel>,
     pub inventory: Option<(usize, usize, usize)>,
     pub item_info: Option<std::ops::Range<usize>>,
     pub size: Vec2,
@@ -132,6 +137,7 @@ pub(super) struct Frame {
 impl Frame {
     pub fn new(size: Vec2) -> Self {
         Self {
+            emote_wheel: None,
             inventory: None,
             item_info: None,
             size,
@@ -166,6 +172,7 @@ impl Frame {
         r
     }
     pub fn begin_modal(&mut self) {
+        self.emote_wheel = None;
         self.overlay = self.paint.len();
         self.modal = true;
         self.hits.clear();
@@ -305,6 +312,35 @@ impl Frame {
                 false
             }
         });
+    }
+}
+
+pub(super) struct EmoteWheel {
+    pub caption: usize,
+    pub slices: Vec<EmoteSlice>,
+}
+
+pub(super) struct EmoteSlice {
+    pub index: usize,
+    pub backing: usize,
+    pub highlight: usize,
+    pub name: String,
+}
+
+impl EmoteWheel {
+    pub fn highlight(&self, paint: &mut [(Rect, Paint)], index: usize) {
+        if let Some(slice) = self.slices.iter().find(|s| s.index == index) {
+            let alpha = match &paint[slice.backing].1 {
+                Paint::Image(_, c, ..) => c.a,
+                _ => return,
+            };
+            if let Paint::Image(_, c, ..) = &mut paint[slice.highlight].1 {
+                c.a = alpha;
+            }
+            if let Paint::Text(text, ..) = &mut paint[self.caption].1 {
+                text.clone_from(&slice.name);
+            }
+        }
     }
 }
 pub(super) fn selected(on: bool) -> Tone {

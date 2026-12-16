@@ -267,7 +267,7 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
         app.motion
             .navigate(&mut f, &app.studio, &app.screen, get_frame_time());
         app.motion.update(&mut f, get_frame_time());
-        feedback::pointer(&mut f, &app.screen, layout::mouse());
+        feedback::pointer(&mut f, &app.screen, layout::mouse(), app.router.focus());
         notifications::append(&mut f);
         match app.render(&mut booth, &mut ui, &f, fonts) {
             Ok(()) => last_error = None,

@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
-use macroquad::prelude::{screen_height, screen_width};
 use rusty_spine::controller::SkeletonCombinedRenderable;
 use rusty_spine::{
     AnimationStateData, Atlas, Physics, SkeletonBinary, SkeletonData,
@@ -62,35 +61,6 @@ struct Bounds {
     min_y: f32,
     max_x: f32,
     max_y: f32,
-}
-
-impl Bounds {
-    fn include(&mut self, other: Self) {
-        self.min_x = self.min_x.min(other.min_x);
-        self.min_y = self.min_y.min(other.min_y);
-        self.max_x = self.max_x.max(other.max_x);
-        self.max_y = self.max_y.max(other.max_y);
-    }
-    fn transformed(self, matrix: Mat4) -> Self {
-        let mut result = Self {
-            min_x: f32::INFINITY,
-            min_y: f32::INFINITY,
-            max_x: f32::NEG_INFINITY,
-            max_y: f32::NEG_INFINITY,
-        };
-        for x in [self.min_x, self.max_x] {
-            for y in [self.min_y, self.max_y] {
-                let point = matrix.transform_point3(Vec3::new(x, y, 0.0));
-                result.include(Self {
-                    min_x: point.x,
-                    max_x: point.x,
-                    min_y: point.y,
-                    max_y: point.y,
-                });
-            }
-        }
-        result
-    }
 }
 
 /// A loaded, animating Spine character.

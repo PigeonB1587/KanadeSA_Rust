@@ -26,8 +26,8 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
             }
         }
         Modal::Leave | Modal::Delete => {
-            let r = f.dialog(456., 244.);
             let delete = m == Modal::Delete;
+            let r = f.dialog(if delete { 456. } else { 308. }, 244.);
             f.title(
                 row(r, 20.),
                 if delete {
@@ -74,7 +74,15 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
     }
 }
 fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
-    let r = f.dialog(774., 600.);
+    let r = if emotes {
+        f.begin_modal();
+        let r = super::layout::center(f.size, 774., 536.);
+        f.panels.push(r);
+        f.shape(r, Shape::Panel, color_u8!(23, 27, 32, 158));
+        r
+    } else {
+        f.dialog(774., 600.)
+    };
     let catalog = &w.equipment_catalog;
     f.title(
         row(r, 16.),
@@ -146,19 +154,18 @@ fn gear(f: &mut Frame, w: &Wardrobe, emotes: bool, o: &Offsets) {
         }
         f.end_list(window);
     }
-    f.button(
-        Rect::new(r.center().x - 154., r.bottom() - 58., 308., ROW),
-        if emotes {
-            "使用已配置的表情"
-        } else {
-            "空手"
-        },
-        Msg::UseConfigured,
-        Tone::Primary,
-    );
+    if !emotes {
+        f.button(
+            Rect::new(r.center().x - 154., r.bottom() - 58., 308., ROW),
+            "空手",
+            Msg::UseConfigured,
+            Tone::Primary,
+        );
+    }
 }
 fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
     use std::f32::consts::FRAC_PI_4;
+    let mut slices = Vec::with_capacity(8);
     for (i, e) in w
         .equipment_catalog
         .emotes
@@ -173,19 +180,26 @@ fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
         let r = Rect::new(pos.x - 54., pos.y - 50., 108., 100.);
         let bg = center + axis * 157.;
         let tint = super::style::emote_color(&e.id);
-        f.art(
-            Rect::new(bg.x - 73., bg.y - 53., 146., 106.),
-            "assets/ui/studio/EmoteWheelBackingMask.png",
-            tint,
-            a,
-        );
+        let shape = Rect::new(bg.x - 73., bg.y - 53., 146., 106.);
+        let backing = f.paint.len();
+        f.art(shape, "assets/ui/studio/EmoteWheelBackingMask.png", tint, a);
+        let highlight = f.paint.len();
+        f.art(shape, EMOTE_HOVER, Color { a: 0., ..WHITE }, a);
+        slices.push(EmoteSlice {
+            index: i,
+            backing,
+            highlight,
+            name: w.display_name(&e.id).to_owned(),
+        });
         f.image(super::layout::inset(r, 10.), format!("@{}", e.icon));
         f.wedge(r, center, i);
     }
+    let caption = f.paint.len();
     f.label(
-        Rect::new(center.x - 74., center.y - 16., 148., ROW),
+        Rect::new(center.x - 99., center.y - ROW * 0.5, 198., ROW),
         "选择表情",
         BODY,
         f.palette.text,
     );
+    f.emote_wheel = Some(EmoteWheel { caption, slices });
 }

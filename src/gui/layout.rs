@@ -33,15 +33,16 @@ pub(super) fn inset(r: Rect, d: f32) -> Rect {
     Rect::new(r.x + d, r.y + d, r.w - 2. * d, r.h - 2. * d)
 }
 pub(crate) fn regions(s: Vec2) -> (Rect, Rect) {
-    let split = s.x * 0.685;
+    // A narrower overlay leaves the camera-framed stage visible on tablets.
+    let wide = ((s.x / s.y - 1.15) / (16. / 9. - 1.15)).clamp(0., 1.);
+    let split = s.x * (0.59 + 0.095 * wide);
     (
         Rect::new(split, 140., s.x - split - EDGE, s.y - 204.),
         Rect::new(278., 154., split - 308., s.y - 234.),
     )
 }
-pub(crate) fn preview_origin(area: Rect, s: Vec2) -> Vec2 {
-    vec2(area.center().x, s.y * 0.80)
-}
+pub(crate) const ITEM_INFO_TOP: f32 = 84.;
+pub(crate) const ITEM_INFO_MAX_HEIGHT: f32 = 148.;
 
 /// Both rooms occupy fixed adjacent panels in stage coordinates. Only the
 /// camera center changes during a room switch; zoom depends on the window alone.
@@ -52,20 +53,28 @@ pub(crate) struct PreviewCamera {
     zoom: f32,
 }
 pub(crate) const PREVIEW_STAGE: Vec2 = MIN;
+// MainScene's Y = -2.64 in the ten-unit orthographic stage. X is adapted
+// once for the Rust room artwork/overlay composition, not to the live pose.
+pub(crate) const PREVIEW_ROOT: Vec2 = Vec2::new(1054., MIN.y * (0.5 + 2.64 / 10.));
 
 impl PreviewCamera {
     pub fn new(screen: Vec2, lab: f32) -> Self {
         let screen = screen.max(Vec2::ONE);
+        let zoom = (screen / PREVIEW_STAGE).max_element();
+        let half_width = (screen.x / zoom * 0.5).min(MIN.x * 0.5);
+        // Reframe by moving the camera across the artwork, not its contents.
+        let x = (PREVIEW_ROOT.x - half_width * 0.56).clamp(half_width, MIN.x - half_width);
         Self {
             screen,
-            center: MIN * 0.5 + vec2(MIN.x * lab, 0.),
-            // Unity keeps the design height on narrow windows and the design
-            // width on ultrawide windows, cropping the other axis.
-            zoom: (screen / PREVIEW_STAGE).max_element(),
+            center: vec2(x + MIN.x * lab, MIN.y * 0.5),
+            zoom,
         }
     }
     pub fn project(self, point: Vec2) -> Vec2 {
         (point - self.center) * self.zoom + self.screen * 0.5
+    }
+    pub fn screen(self) -> Vec2 {
+        self.screen
     }
     pub fn view(self) -> glam::Mat4 {
         let half = self.screen / (2. * self.zoom);
@@ -94,7 +103,7 @@ mod tests {
         for (screen, room) in [
             (vec2(1280., 720.), Rect::new(0., 0., 1280., 720.)),
             (vec2(1600., 720.), Rect::new(0., -90., 1600., 900.)),
-            (vec2(800., 720.), Rect::new(-240., 0., 1280., 720.)),
+            (vec2(800., 720.), Rect::new(-430., 0., 1280., 720.)),
         ] {
             let viewport = Rect::new(0., 0., screen.x, screen.y);
             for lab in [false, true] {
@@ -104,10 +113,11 @@ mod tests {
                 assert_eq!(camera.visible_room(!lab), None);
             }
             let middle = PreviewCamera::new(screen, 0.5);
-            let left = middle.visible_room(false).unwrap();
-            let right = middle.visible_room(true).unwrap();
-            assert_eq!(left, Rect::new(0., 0., screen.x * 0.5, screen.y));
-            assert_eq!(right, Rect::new(left.right(), 0., left.w, left.h));
+            let seam = middle.room(true).x.clamp(0., screen.x);
+            let left = middle.visible_room(false).map_or(0., |r| r.w);
+            let right = middle.visible_room(true).map_or(0., |r| r.w);
+            assert!((left - seam).abs() < 0.001);
+            assert!((left + right - screen.x).abs() < 0.001);
         }
     }
     #[test]
@@ -120,7 +130,9 @@ mod tests {
             assert_eq!(dressing.zoom(), lab.zoom());
             assert!((dressing.room(false).point() - lab.room(true).point()).length() < 0.001);
             assert!((middle.room(false).right() - middle.room(true).x).abs() < 0.001);
-            assert!((middle.room(true).x - screen.x * 0.5).abs() < 0.001);
+            assert!(
+                (middle.room(true).x - lab.room(true).x - MIN.x * lab.zoom() * 0.5).abs() < 0.001
+            );
             let point = vec2(MIN.x * 1.6, MIN.y * 0.8);
             let pixels = middle.project(point);
             let ndc = middle

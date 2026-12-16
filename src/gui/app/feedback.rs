@@ -2,9 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Motion {
-    page: Option<(Mode, Section, Option<usize>, bool)>,
-    rooms: [Vec<(Rect, Paint)>; 2],
-    room_size: Option<Vec2>,
+    page: Option<(Mode, Section, bool, bool)>,
     elapsed: f32,
     last: Vec<(Rect, Paint)>,
     level: f32,
@@ -16,7 +14,7 @@ impl Motion {
         let page = (
             studio.mode,
             studio.section,
-            tab,
+            tab.is_some(),
             matches!(screen, Screen::Hub),
         );
         if self.page != Some(page) {
@@ -24,34 +22,6 @@ impl Motion {
             self.page = Some(page);
         }
         self.elapsed += dt.min(0.05);
-        if let (Some((id, start, end)), Screen::Wardrobe(style)) = (f.inventory, screen) {
-            if self.room_size != Some(f.size) {
-                self.rooms.iter_mut().for_each(Vec::clear);
-                self.room_size = Some(f.size);
-            }
-            let room = usize::from(id != 0);
-            self.rooms[room].clear();
-            self.rooms[room].extend_from_slice(&f.paint[start..end]);
-            let previous = &self.rooms[1 - room];
-            let incoming = if id == 0 {
-                style.lab()
-            } else {
-                1. - style.lab()
-            };
-            if incoming < 1. {
-                fade_rooms(&mut f.paint, start..end, previous, incoming);
-                if f.modal {
-                    f.overlay += previous.len();
-                } else {
-                    f.hits.retain(|h| matches!(h.msg, Msg::Back | Msg::Room(_)));
-                    f.scroll.clear();
-                }
-                return;
-            }
-        } else {
-            self.rooms.iter_mut().for_each(Vec::clear);
-            self.room_size = None;
-        }
         if f.modal || self.elapsed >= CLOSED {
             return;
         }
@@ -132,21 +102,6 @@ impl Motion {
         }
     }
 }
-fn fade_rooms(
-    paint: &mut Vec<(Rect, Paint)>,
-    incoming_range: std::ops::Range<usize>,
-    outgoing: &[(Rect, Paint)],
-    incoming: f32,
-) {
-    let start = incoming_range.start;
-    slide(&mut paint[incoming_range], Vec2::ZERO, incoming);
-    paint.splice(start..start, outgoing.iter().cloned());
-    slide(
-        &mut paint[start..start + outgoing.len()],
-        Vec2::ZERO,
-        1. - incoming,
-    );
-}
 fn slide(paint: &mut [(Rect, Paint)], delta: Vec2, alpha: f32) {
     for (r, p) in paint {
         if !matches!(p, Paint::Solid(_)) {
@@ -162,7 +117,7 @@ fn slide(paint: &mut [(Rect, Paint)], delta: Vec2, alpha: f32) {
         }
     }
 }
-pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2) {
+pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2, focus: Option<Msg>) {
     if let Some(h) = f
         .hits
         .iter()
@@ -175,10 +130,15 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2) {
                 f.paint.drain(range);
             }
             style.info(f, i);
-            f.shape(r, Shape::Outline, WHITE);
             return;
         }
-        if matches!(h.msg, Msg::Gear(_)) {
+        if let Msg::Gear(i) = h.msg {
+            if h.radial() {
+                if let Some(wheel) = &f.emote_wheel {
+                    wheel.highlight(&mut f.paint, i);
+                }
+                return;
+            }
             f.shape(r, Shape::Outline, WHITE);
             return;
         }
@@ -197,25 +157,46 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2) {
             },
             tint,
         );
+    } else if let (Some(wheel), Some(Msg::Gear(i))) = (&f.emote_wheel, focus) {
+        wheel.highlight(&mut f.paint, i);
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn room_fade_preserves_both_layouts_and_modal_paint_order() {
-        let old = Rect::new(2., 4., 6., 8.);
-        let new = Rect::new(8., 6., 4., 2.);
-        let mut paint = vec![(new, Paint::Solid(WHITE)), (new, Paint::Solid(WHITE))];
-        fade_rooms(&mut paint, 0..1, &[(old, Paint::Solid(WHITE))], 0.25);
-        assert_eq!(
-            paint.iter().map(|(r, _)| *r).collect::<Vec<_>>(),
-            [old, new, new]
-        );
-        for ((_, command), alpha) in paint.iter().zip([0.75, 0.25, 1.]) {
-            assert!(matches!(command, Paint::Solid(color) if color.a == alpha));
-        }
+    fn emote_hover_uses_the_translated_sector_and_modal_opacity() {
+        let mut f = Frame::new(MIN);
+        f.begin_modal();
+        let center = vec2(300., 300.);
+        let art = Rect::new(227., 90., 146., 106.);
+        let backing = f.paint.len();
+        f.art(art, "backing", WHITE, 0.);
+        let highlight = f.paint.len();
+        f.art(art, EMOTE_HOVER, Color { a: 0., ..WHITE }, 0.);
+        let caption = f.paint.len();
+        f.label(Rect::new(200., 280., 200., 40.), "选择表情", BODY, WHITE);
+        f.wedge(art, center, 8);
+        f.emote_wheel = Some(EmoteWheel {
+            caption,
+            slices: vec![EmoteSlice {
+                index: 8,
+                backing,
+                highlight,
+                name: "欢笑".into(),
+            }],
+        });
+        Motion::default().update(&mut f, 0.025);
+        let translated = f.hits[0].rect.center();
+        assert!(translated.y > art.center().y);
+        pointer(&mut f, &Screen::Studio, center, None);
+        assert!(matches!(&f.paint[caption].1, Paint::Text(s, ..) if s == "选择表情"));
+        pointer(&mut f, &Screen::Studio, translated, None);
+        assert!(matches!(&f.paint[caption].1, Paint::Text(s, ..) if s == "欢笑"));
+        assert_eq!(f.paint[backing].0, f.paint[highlight].0);
+        assert!(matches!(f.paint[highlight].1, Paint::Image(_, c, ..) if c.a > 0. && c.a < 1.));
     }
+
     #[test]
     fn closing_traps_clicks_and_reopening_reverses_fade() {
         let mut motion = Motion::default();

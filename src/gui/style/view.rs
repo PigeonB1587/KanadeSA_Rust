@@ -2,6 +2,8 @@ use super::*;
 use crate::equipment::CategoryKind;
 
 const BASE: [&str; 6] = ["动物", "颈饰", "服装", "眼镜", "帽子", "胡须"];
+const CHECKMARK: &str = "assets/ui/studio/NewMenuMilestonesDetailsCheckmark.png";
+const NONE_ICON: &str = "@UI/InventoryIcons/inventory-none";
 impl Style {
     pub(super) fn group(&self, i: usize) -> usize {
         match i {
@@ -33,9 +35,13 @@ impl Style {
         let sub = w.display_description(rarity::description(id));
         let r = Rect::new(
             preview.x,
-            84.,
+            layout::ITEM_INFO_TOP,
             preview.w,
-            if sub.is_empty() { 100. } else { 148. },
+            if sub.is_empty() {
+                100.
+            } else {
+                layout::ITEM_INFO_MAX_HEIGHT
+            },
         );
         f.shape(r, Shape::Panel, color_u8!(17, 16, 25, 202));
         let x = r.x + 24.;
@@ -114,9 +120,8 @@ impl Style {
                     );
                 }
             }
-            let categories = Rect::new(38., 98., 210., grid.bottom() - 98.);
-            f.panel(categories, Shape::Panel);
-            self.categories(f, o, layout::inset(categories, 12.));
+            let categories = Rect::new(38., 94., 216., grid.bottom() - 94.);
+            self.categories(f, o, categories);
         }
         f.bold_button(
             Rect::new(grid.x, 94., grid.w - 130., 42.),
@@ -138,7 +143,12 @@ impl Style {
             Msg::Clear,
             Tone::Plain,
         );
-        f.panel(layout::inset(grid, -GAP), Shape::Panel);
+        // Let the room show through the gaps between rarity tiles.
+        f.shape(
+            layout::inset(grid, -GAP),
+            Shape::Panel,
+            color_u8!(18, 14, 12, 72),
+        );
         let progress = self.grid(f, o, grid);
         if lab {
             self.dots(f, grid, progress);
@@ -214,7 +224,14 @@ impl Style {
         let tabs: Vec<_> = (1..BASE.len() + cats.len())
             .filter(|&i| self.group(i) == self.group(self.tab))
             .collect();
-        let window = f.list(List::Categories, r, tabs.len(), 52., 1, o);
+        const PITCH: f32 = 48.;
+        let panel = Rect {
+            h: r.h.min(24. + PITCH * tabs.len() as f32),
+            ..r
+        };
+        f.shape(panel, Shape::Panel, color_u8!(124, 109, 99, 166));
+        let r = layout::inset(panel, 12.);
+        let window = f.list(List::Categories, r, tabs.len(), PITCH, 1, o);
         for (j, &i) in tabs
             .iter()
             .skip(window.first)
@@ -233,21 +250,48 @@ impl Style {
                     CategoryKind::Weapon => cat.label.trim_start_matches("Weapon-"),
                 }
             };
-            let cell = Rect::new(r.x, r.y + 52. * j as f32 - window.shift, r.w, 44.);
-            f.bold_button(cell, label, Msg::Category(i), selected(self.tab == i));
-            let index = if i == 0 {
-                w.current_character
-            } else if i < 6 {
-                w.selected[i - 1]
+            let cell = Rect::new(
+                r.x,
+                r.y + PITCH * (j as f32 + 0.5) - 20. - window.shift,
+                r.w,
+                40.,
+            );
+            let active = self.tab == i;
+            f.shape(
+                cell,
+                Shape::Button,
+                if active {
+                    SELECTION
+                } else {
+                    color_u8!(25, 26, 29, 255)
+                },
+            );
+            f.left(
+                Rect::new(cell.x + 46., cell.y, cell.w - 58., cell.h),
+                label,
+                BODY,
+                WHITE,
+            );
+            f.hit(cell, Msg::Category(i));
+            let icon = if i < 6 {
+                Some(["animal", "neck", "body", "eyes", "head", "face"][i])
             } else {
-                w.equipment_catalog.selected(&w.equipment, i - 6)
+                match cats[i - 6].kind {
+                    CategoryKind::Umbrella => Some("umbrella"),
+                    CategoryKind::Pet => Some("pets"),
+                    _ => None,
+                }
             };
-            if !catalog::is_empty_cosmetic(i, index) {
-                let (icon, _) = catalog::entry(w, i, index);
+            let icon_rect = Rect::new(cell.x + 14., cell.center().y - 12., 24., 24.);
+            if let Some(icon) = icon {
                 f.image(
-                    Rect::new(cell.x + 8., cell.y + 7., 30., 30.),
-                    format!("@{icon}"),
+                    icon_rect,
+                    format!("assets/icons/ui/customizeicons/icon_{icon}.png"),
                 );
+            } else {
+                let index = w.equipment_catalog.selected(&w.equipment, i - 6);
+                let (icon, _) = catalog::entry(w, i, index);
+                f.image(icon_rect, format!("@{icon}"));
             }
         }
         f.end_list(window);
@@ -290,15 +334,19 @@ impl Style {
                     (j / 6) as f32 * pitch - window.shift,
                 )
             };
-            let tile = layout::inset(Rect::new(r.x + x, r.y + y, pitch, pitch), 5.);
+            let tile = layout::inset(
+                Rect::new(r.x + x, r.y + y, pitch, pitch),
+                if lab { 5. } else { 8. },
+            );
             let (icon, id) = catalog::entry(w, self.tab, index);
             let (path, color) = rarity::lookup(id).background();
             f.art(tile, format!("assets/{path}"), color, 0.);
-            if catalog::is_empty_cosmetic(self.tab, index) {
-                f.label(tile, "×", HERO, WHITE);
+            let icon = if catalog::is_empty_cosmetic(self.tab, index) {
+                NONE_ICON.to_owned()
             } else {
-                f.image(layout::inset(tile, 4.), format!("@{icon}"));
-            }
+                format!("@{icon}")
+            };
+            f.image(layout::inset(tile, 4.), icon);
             if match self.tab {
                 0 => false,
                 1..=5 => w.items[self.tab - 1][index].use_cosmetics_anim_track,
@@ -310,7 +358,17 @@ impl Style {
                 );
             }
             if index == self.current {
-                f.shape(layout::inset(tile, -3.), Shape::Outline, SELECTION);
+                let size = (tile.w * 0.24).round();
+                let inset = (tile.w * 0.035).round();
+                f.image(
+                    Rect::new(
+                        tile.right() - size - inset,
+                        tile.bottom() - size - inset,
+                        size,
+                        size,
+                    ),
+                    CHECKMARK,
+                );
             }
             f.hit(tile, Msg::Item(index));
         }
