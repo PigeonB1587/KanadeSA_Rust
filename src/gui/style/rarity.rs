@@ -62,6 +62,12 @@ impl Rarity {
             }
         }
     }
+    pub(super) fn premium_pattern(self) -> Option<&'static str> {
+        match self.tier {
+            Some(tier @ 1..=4) if self.premium => Some(PREMIUM[usize::from(tier - 1)]),
+            _ => None,
+        }
+    }
     pub(super) fn background(self) -> (&'static str, Color) {
         if self.tier == Some(5) {
             return (STANDARD, MYTHIC);
@@ -70,8 +76,8 @@ impl Rarity {
             return (STANDARD, DARK_GRAY);
         };
         let index = usize::from(tier - 1);
-        if self.premium {
-            (PREMIUM[index], WHITE)
+        if let Some(pattern) = self.premium_pattern() {
+            (pattern, WHITE)
         } else {
             (
                 STANDARD,

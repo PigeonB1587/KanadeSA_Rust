@@ -77,23 +77,8 @@ impl Hub {
             26,
             f.palette.text,
         );
-        let search = Rect::new(r.right() - 254., r.y + 16., 234., 40.);
-        f.shape(search, Shape::Button, f.palette.control);
-        f.hit(search, Msg::Prompt(Prompt::Find));
-        f.left(
-            Rect::new(search.x + 18., search.y, search.w - 28., search.h),
-            if self.query.is_empty() {
-                "搜索项目"
-            } else {
-                &self.query
-            },
-            BODY,
-            if self.query.is_empty() {
-                f.palette.muted
-            } else {
-                f.palette.text
-            },
-        );
+        let search = Rect::new(r.right() - 254., r.y + 16., 234., 42.);
+        f.search(search, &self.query, "搜索项目", Prompt::Find);
         match &self.library {
             Library::Ready(items) => self.list(f, r, items, offsets),
             Library::Loading => f.title(row(r, 160.), "正在读取项目…"),

@@ -10,6 +10,15 @@ pub(super) struct Motion {
 }
 impl Motion {
     pub fn navigate(&mut self, f: &mut Frame, studio: &Studio, screen: &Screen, dt: f32) {
+        if let Screen::Wardrobe(style) = screen
+            && !f.modal
+            && let Some((offset, alpha)) = style.lab_motion()
+        {
+            slide(&mut f.paint, offset, alpha);
+            f.hits.clear();
+            f.scroll.clear();
+            return;
+        }
         let tab = f.inventory.map(|i| i.0);
         let page = (
             studio.mode,
@@ -125,11 +134,19 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2, focus: Option<Msg
         .find(|h| h.contains(p) && h.slider.is_none())
     {
         let r = h.rect;
+        if let Some(i) = h.outline
+            && let Paint::Shape(_, color) = &mut f.paint[i].1
+        {
+            color.a = 1.;
+        }
         if let (Screen::Wardrobe(style), Msg::Item(i)) = (screen, h.msg) {
             if let Some(range) = f.item_info.take() {
                 f.paint.drain(range);
             }
             style.info(f, i);
+            return;
+        }
+        if matches!(h.msg, Msg::Species(_)) {
             return;
         }
         if let Msg::Gear(i) = h.msg {
@@ -139,7 +156,7 @@ pub(super) fn pointer(f: &mut Frame, screen: &Screen, p: Vec2, focus: Option<Msg
                 }
                 return;
             }
-            f.shape(r, Shape::Outline, WHITE);
+            f.shape(layout::inset(r, -OUTLINE_MARGIN), Shape::ItemOutline, WHITE);
             return;
         }
         let down = is_mouse_button_down(MouseButton::Left);

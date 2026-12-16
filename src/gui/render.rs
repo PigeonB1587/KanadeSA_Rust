@@ -11,7 +11,7 @@ use macroquad::{
 };
 
 pub(crate) struct Renderer {
-    masks: [Texture2D; 4],
+    masks: [Texture2D; 7],
     blur: Material,
     clip: Material,
     pub(super) cache: Cache,
@@ -91,6 +91,9 @@ impl Renderer {
                 mask(Shape::Booth)?,
                 mask(Shape::Button)?,
                 mask(Shape::Outline)?,
+                mask(Shape::ItemOutline)?,
+                mask(Shape::BreedOutline)?,
+                mask(Shape::SpeciesOutline)?,
             ],
             blur,
             clip,
@@ -101,6 +104,9 @@ impl Renderer {
         self.shape(r, Shape::Panel, Palette::new().panel);
     }
     fn shape(&self, r: Rect, s: Shape, c: Color) {
+        if c.a <= 0. {
+            return;
+        }
         if r.w <= 0. || r.h <= 0. {
             return;
         }
@@ -109,6 +115,20 @@ impl Renderer {
             _ => s,
         };
         let tex = &self.masks[mask as usize];
+        // The breed outline matches the entire original card, including its footer.
+        if s == Shape::BreedOutline {
+            draw_texture_ex(
+                tex,
+                r.x,
+                r.y,
+                c,
+                DrawTextureParams {
+                    dest_size: Some(r.size()),
+                    ..Default::default()
+                },
+            );
+            return;
+        }
         let (_, border, corner) = s.slice();
         let k = corner.min(r.w * 0.5).min(r.h * 0.5);
         let x = [r.x, r.x + k, r.right() - k, r.right()];
@@ -212,8 +232,13 @@ impl Renderer {
             }
         }
         if let Some(r) = focus {
-            let b = layout::inset(r, -STROKE);
-            self.shape(b, Shape::Outline, WHITE);
+            let b = layout::inset(r, -OUTLINE_MARGIN);
+            let shape = match f.hits.iter().find(|h| h.rect == r).map(|h| h.msg) {
+                Some(super::message::Msg::Gear(_)) => Shape::ItemOutline,
+                Some(super::message::Msg::Select(_)) => Shape::SpeciesOutline,
+                _ => Shape::Outline,
+            };
+            self.shape(b, shape, WHITE);
         }
     }
 }

@@ -136,6 +136,7 @@ pub(crate) async fn verify(
             ("settings-display", Modal::Settings(Page::Display)),
             ("settings-studio", Modal::Settings(Page::Studio)),
             ("settings-output", Modal::Settings(Page::Output)),
+            ("project-menu", Modal::Project),
             ("exit-confirm", Modal::Leave),
             ("picker-weapons", Modal::Equipment),
             ("picker-emotes", Modal::Emote),
@@ -219,6 +220,20 @@ pub(crate) async fn verify(
                 next_frame().await;
                 if modal == Modal::Emote && step == 20 {
                     app.update(b, Msg::Cycle(1), 0.)?;
+                }
+                if name == "preview-gem" && step == 14 {
+                    crate::verification::screen(directory, &format!("species-{width}x{height}"))?;
+                    app.update(b, Msg::Species(0), 0.)?;
+                }
+                if name == "preview-gem" && step == 30 {
+                    let frame = app.frame(b, layout::size(), None);
+                    if frame.hits.iter().any(|h| matches!(h.msg, Msg::Room(_)))
+                        || !frame.hits.iter().any(|h| matches!(h.msg, Msg::Item(_)))
+                    {
+                        return Err("Incorrect lab detail navigation".into());
+                    }
+                    crate::verification::screen(directory, &format!("breeds-{width}x{height}"))?;
+                    app.update(b, Msg::Back, 0.)?;
                 }
                 if name == "preview-other" && step == 8 {
                     let frame = app.frame(b, layout::size(), None);

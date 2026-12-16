@@ -2,7 +2,7 @@ use super::*;
 use crate::equipment::CategoryKind;
 
 const BASE: [&str; 6] = ["动物", "颈饰", "服装", "眼镜", "帽子", "胡须"];
-const CHECKMARK: &str = "assets/ui/studio/NewMenuMilestonesDetailsCheckmark.png";
+pub(super) const CHECKMARK: &str = "assets/ui/studio/NewMenuMilestonesDetailsCheckmark.png";
 const NONE_ICON: &str = "@UI/InventoryIcons/inventory-none";
 impl Style {
     pub(super) fn group(&self, i: usize) -> usize {
@@ -17,6 +17,10 @@ impl Style {
         }
     }
     pub fn info(&self, f: &mut Frame, index: usize) {
+        if self.detail.is_some() {
+            self.breed_info(f, index);
+            return;
+        }
         let preview = layout::regions(f.size).0;
         let w = self.mannequin.wardrobe();
         let id = catalog::entry(w, self.tab, index).1;
@@ -78,13 +82,17 @@ impl Style {
         }
     }
     pub fn view(&self, f: &mut Frame, o: &Offsets) {
+        if let Some(root) = self.detail {
+            self.detail_view(f, o, root);
+            return;
+        }
         let (preview, mut grid) = layout::regions(f.size);
         let lab = self.tab == 0;
         let count = 6 + self.mannequin.wardrobe().equipment_catalog.categories.len();
         let group = self.group(self.tab);
         for (i, title) in ["更衣室", "实验室"].into_iter().enumerate() {
             let active = lab == (i == 1);
-            f.bold_button(
+            f.button(
                 Rect::new(38. + i as f32 * 120., 30., 112., 44.),
                 title,
                 Msg::Room(i == 1),
@@ -97,7 +105,7 @@ impl Style {
             Msg::Back,
             Tone::Accent,
         );
-        f.bold_button(
+        f.button(
             Rect::new(preview.right() - 124., 30., 124., 42.),
             "搭配详情",
             Msg::Dialog(Modal::Outfit),
@@ -112,7 +120,7 @@ impl Style {
             for (i, name) in ["服饰", "武器外观", "其他"].into_iter().enumerate() {
                 let g = i + 1;
                 if let Some(first) = (0..count).find(|&i| self.group(i) == g) {
-                    f.bold_button(
+                    f.button(
                         Rect::new(grid.x + i as f32 * width, 32., width - 6., 40.),
                         name,
                         Msg::Group(first),
@@ -123,36 +131,35 @@ impl Style {
             let categories = Rect::new(38., 94., 216., grid.bottom() - 94.);
             self.categories(f, o, categories);
         }
-        f.bold_button(
-            Rect::new(grid.x, 94., grid.w - 130., 42.),
-            if self.search.is_empty() {
-                if lab {
-                    "搜索动物名称或 ID"
-                } else {
-                    "搜索物品名称或 ID"
-                }
+        let search = Rect::new(grid.x, 94., grid.w - 130., 42.);
+        f.search(
+            search,
+            &self.search,
+            if lab {
+                "搜索动物名称或 ID"
             } else {
-                &self.search
+                "搜索物品名称或 ID"
             },
-            Msg::Prompt(Prompt::Search),
-            Tone::Plain,
+            Prompt::Search,
         );
-        f.bold_button(
+        f.button(
             Rect::new(grid.right() - 120., 94., 120., 42.),
             "清空装扮",
             Msg::Clear,
             Tone::Plain,
         );
+        if lab {
+            self.overview(f, o, grid);
+            f.inventory = Some((0, start, f.paint.len()));
+            return;
+        }
         // Let the room show through the gaps between rarity tiles.
         f.shape(
             layout::inset(grid, -GAP),
             Shape::Panel,
             color_u8!(18, 14, 12, 72),
         );
-        let progress = self.grid(f, o, grid);
-        if lab {
-            self.dots(f, grid, progress);
-        }
+        self.grid(f, o, grid);
         f.label(
             Rect::new(grid.x, grid.bottom() + 12., grid.w, ROW),
             format!("{} / {}", self.items.len(), self.total),
@@ -170,10 +177,10 @@ impl Style {
     pub fn summary(&self, f: &mut Frame) {
         let c = &self.mannequin;
         let w = c.wardrobe();
-        let r = f.dialog(540., 486.);
-        f.title(row(r, 18.), c.name());
+        let r = f.compact_dialog(474., 354.);
+        f.title(row(r, 10.), c.name());
         f.label(
-            row(r, 58.),
+            row(r, 41.),
             format!(
                 "{}    ·    {}   {} / {}",
                 c.skin_name(),
@@ -186,16 +193,13 @@ impl Style {
         );
         for (i, category) in BASE[1..].iter().enumerate() {
             let index = w.selected[i];
-            let rect = row(r, 110. + i as f32 * 60.);
+            let rect = row(r, 82. + i as f32 * 43.);
             let (icon, _) = catalog::entry(w, i + 1, index);
             if index != 0 {
-                f.image(
-                    Rect::new(rect.x + 6., rect.y - 4., 42., 42.),
-                    format!("@{icon}"),
-                );
+                f.image(Rect::new(rect.x + 6., rect.y, 34., 34.), format!("@{icon}"));
             }
             let label = format!("{category}  {} / {}", index + 1, w.items[i].len());
-            f.label(
+            f.left(
                 Rect {
                     x: rect.x + 52.,
                     w: 142.,
@@ -205,10 +209,10 @@ impl Style {
                 SMALL,
                 f.palette.muted,
             );
-            f.label(
+            f.left(
                 Rect {
-                    x: rect.x + 198.,
-                    w: rect.w - 198.,
+                    x: rect.x + 174.,
+                    w: rect.w - 174.,
                     ..rect
                 },
                 w.item_name(i),
@@ -216,7 +220,16 @@ impl Style {
                 f.palette.text,
             );
         }
-        f.button(row(r, 426.), "返回更衣室", Msg::Back, Tone::Primary);
+        f.button(
+            row(r, 302.),
+            if self.tab == 0 {
+                "返回实验室"
+            } else {
+                "返回更衣室"
+            },
+            Msg::Back,
+            Tone::Primary,
+        );
     }
     fn categories(&self, f: &mut Frame, o: &Offsets, r: Rect) {
         let w = self.mannequin.wardrobe();
@@ -296,7 +309,7 @@ impl Style {
         }
         f.end_list(window);
     }
-    fn name(&self, index: usize) -> &str {
+    pub(super) fn name(&self, index: usize) -> &str {
         let w = self.mannequin.wardrobe();
         if catalog::is_empty_cosmetic(self.tab, index) {
             w.none_name()
@@ -304,15 +317,10 @@ impl Style {
             w.display_name(catalog::entry(w, self.tab, index).1)
         }
     }
-    fn grid(&self, f: &mut Frame, o: &Offsets, r: Rect) -> f32 {
+    fn grid(&self, f: &mut Frame, o: &Offsets, r: Rect) {
         let w = self.mannequin.wardrobe();
-        let lab = self.tab == 0;
-        let pitch = if lab { r.h / 4. } else { (r.w / 6.).min(124.) };
-        let window = if lab {
-            f.list(List::Animals, r, self.items.len(), pitch, 4, o)
-        } else {
-            f.list(List::Items, r, self.items.len(), pitch, 6, o)
-        };
+        let pitch = (r.w / 6.).min(124.);
+        let window = f.list(List::Items, r, self.items.len(), pitch, 6, o);
         if self.items.is_empty() {
             f.title(r, "没有匹配的物品");
         }
@@ -323,21 +331,9 @@ impl Style {
             .take(window.count)
             .enumerate()
         {
-            let (x, y) = if lab {
-                (
-                    (j / 4) as f32 * pitch - window.shift,
-                    (j % 4) as f32 * pitch,
-                )
-            } else {
-                (
-                    (j % 6) as f32 * r.w / 6. + (r.w / 6. - pitch) / 2.,
-                    (j / 6) as f32 * pitch - window.shift,
-                )
-            };
-            let tile = layout::inset(
-                Rect::new(r.x + x, r.y + y, pitch, pitch),
-                if lab { 5. } else { 8. },
-            );
+            let x = (j % 6) as f32 * r.w / 6. + (r.w / 6. - pitch) / 2.;
+            let y = (j / 6) as f32 * pitch - window.shift;
+            let tile = layout::inset(Rect::new(r.x + x, r.y + y, pitch, pitch), 8.);
             let (icon, id) = catalog::entry(w, self.tab, index);
             let (path, color) = rarity::lookup(id).background();
             f.art(tile, format!("assets/{path}"), color, 0.);
@@ -370,27 +366,8 @@ impl Style {
                     CHECKMARK,
                 );
             }
-            f.hit(tile, Msg::Item(index));
+            f.tile_hit(tile, Msg::Item(index), Shape::ItemOutline);
         }
-        let progress = window.progress;
         f.end_list(window);
-        progress
-    }
-    fn dots(&self, f: &mut Frame, r: Rect, progress: f32) {
-        let pitch = r.h / 4.;
-        let pages =
-            ((self.items.len().div_ceil(4) as f32 * pitch / r.w).ceil() as usize).clamp(1, 32);
-        for i in 0..pages {
-            let x = r.center().x + (i as f32 - pages as f32 / 2.) * 16.;
-            f.shape(
-                Rect::new(x, r.bottom() + 51., 10., 10.),
-                Shape::Button,
-                if i == (progress * (pages - 1) as f32).round() as usize {
-                    WHITE
-                } else {
-                    GLASS
-                },
-            );
-        }
     }
 }

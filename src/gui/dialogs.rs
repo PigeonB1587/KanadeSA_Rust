@@ -2,11 +2,15 @@ use super::{design::*, frame::*, message::*};
 use crate::{booth::Booth, wardrobe::Wardrobe};
 use macroquad::prelude::*;
 
+fn menu_row(panel: Rect, index: usize) -> Rect {
+    row(panel, 58. + index as f32 * 43.)
+}
+
 pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bool) {
     match m {
         Modal::Project => {
-            let r = f.dialog(420., 352.);
-            f.title(row(r, 20.), b.project.as_ref().map_or("项目", |p| &p.name));
+            let r = f.compact_dialog(346., 284.);
+            f.title(row(r, 12.), b.project.as_ref().map_or("项目", |p| &p.name));
             for (i, (name, msg)) in [
                 ("保存项目", Msg::Save),
                 ("重命名", Msg::Prompt(Prompt::Rename)),
@@ -18,7 +22,7 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
             .enumerate()
             {
                 f.button(
-                    row(r, 76. + i as f32 * 52.),
+                    menu_row(r, i),
                     name,
                     msg,
                     if i == 4 { Tone::Primary } else { Tone::Plain },
@@ -27,9 +31,13 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
         }
         Modal::Leave | Modal::Delete => {
             let delete = m == Modal::Delete;
-            let r = f.dialog(if delete { 456. } else { 308. }, 244.);
+            let r = if delete {
+                f.dialog(456., 222.)
+            } else {
+                f.compact_dialog(308., 198.)
+            };
             f.title(
-                row(r, 20.),
+                row(r, if delete { 20. } else { 12. }),
                 if delete {
                     "移除当前人物？"
                 } else if quitting {
@@ -38,12 +46,26 @@ pub(super) fn view(f: &mut Frame, b: &Booth, m: Modal, o: &Offsets, quitting: bo
                     "返回大厅前保存项目？"
                 },
             );
-            f.button(row(r, 182.), "取消", Msg::Back, Tone::Plain);
+            f.button(
+                if delete {
+                    row(r, r.h - PAD - ROW)
+                } else {
+                    menu_row(r, 2)
+                },
+                "取消",
+                Msg::Back,
+                Tone::Plain,
+            );
             if delete {
                 f.button(row(r, 112.), "确认移除", Msg::Delete, Tone::Accent);
             } else {
-                f.button(row(r, 76.), "保存后离开", Msg::SaveLeave, Tone::Primary);
-                f.button(row(r, 126.), "放弃未保存的修改", Msg::Discard, Tone::Accent);
+                f.button(menu_row(r, 0), "保存后离开", Msg::SaveLeave, Tone::Primary);
+                f.button(
+                    menu_row(r, 1),
+                    "放弃未保存的修改",
+                    Msg::Discard,
+                    Tone::Accent,
+                );
             }
         }
         Modal::Color => {
@@ -184,7 +206,12 @@ fn wheel(f: &mut Frame, w: &Wardrobe, center: Vec2, first: usize) {
         let backing = f.paint.len();
         f.art(shape, "assets/ui/studio/EmoteWheelBackingMask.png", tint, a);
         let highlight = f.paint.len();
-        f.art(shape, EMOTE_HOVER, Color { a: 0., ..WHITE }, a);
+        f.art(
+            super::layout::inset(shape, -OUTLINE_MARGIN),
+            EMOTE_HOVER,
+            Color { a: 0., ..WHITE },
+            a,
+        );
         slices.push(EmoteSlice {
             index: i,
             backing,

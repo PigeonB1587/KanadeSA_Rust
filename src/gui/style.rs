@@ -6,6 +6,7 @@ use rusty_spine::controller::SkeletonCombinedRenderable;
 use std::{collections::BTreeSet, sync::mpsc, thread};
 
 mod catalog;
+mod lab;
 mod rarity;
 mod view;
 pub(super) fn emote_color(id: &str) -> Color {
@@ -88,6 +89,9 @@ pub(super) struct Style {
     textures: Option<PreviewTextures>,
     room_from: f32,
     room_elapsed: f32,
+    detail: Option<usize>,
+    breeds: Vec<usize>,
+    transition: f32,
     tab: usize,
     last_outfit_tab: usize,
     pub search: String,
@@ -108,6 +112,9 @@ impl Style {
             textures,
             room_from: 1.,
             room_elapsed: 0.,
+            detail: None,
+            breeds: vec![],
+            transition: 0.,
             tab: 0,
             last_outfit_tab: 1,
             search: String::new(),
@@ -115,6 +122,9 @@ impl Style {
             total,
             current,
         })
+    }
+    pub fn ready(&self) -> bool {
+        self.textures.is_none()
     }
     pub fn lab(&self) -> f32 {
         let target = if self.tab == 0 { 1. } else { 0. };
@@ -126,6 +136,7 @@ impl Style {
         }
     }
     pub fn tick(&mut self, dt: f32) -> Result<(), String> {
+        self.transition = (self.transition - dt).max(0.);
         self.room_elapsed = (self.room_elapsed + dt).min(0.65);
         if let Some(t) = &mut self.textures {
             if t.upload_next()? {
@@ -195,6 +206,9 @@ impl Style {
         {
             return Ok(());
         }
+        if let Msg::Species(i) = msg {
+            return self.enter_detail(i, offsets);
+        }
         let c = &mut self.mannequin;
         match msg {
             Msg::Room(lab) if lab == (self.tab == 0) => return Ok(()),
@@ -202,7 +216,13 @@ impl Style {
                 return self.category(if lab { 0 } else { self.last_outfit_tab }, offsets);
             }
             Msg::Group(i) | Msg::Category(i) => return self.category(i, offsets),
-            Msg::Item(i) if self.items.contains(&i) => {
+            Msg::Item(i)
+                if if self.tab == 0 {
+                    self.breeds.contains(&i)
+                } else {
+                    self.items.contains(&i)
+                } =>
+            {
                 if self.tab >= 6 {
                     c.choose_equipment(self.tab - 6, i)?;
                     c.preview_category(self.tab - 6);

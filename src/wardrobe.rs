@@ -13,6 +13,8 @@ type Translations = HashMap<String, HashMap<String, String>>;
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharacterItem {
+    pub parent_char: Option<String>,
+    pub head_icon: Option<String>,
     pub icon: String,
     #[serde(rename = "inventoryID")]
     pub inventory_id: String,

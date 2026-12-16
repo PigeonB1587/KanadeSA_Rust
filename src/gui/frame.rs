@@ -18,6 +18,7 @@ pub(super) struct Hit {
     pub rect: Rect,
     pub msg: Msg,
     pub slider: Option<f32>,
+    pub outline: Option<usize>,
     sector: Option<(Vec2, usize)>,
 }
 impl Hit {
@@ -61,6 +62,7 @@ pub(super) enum List {
     Categories,
     Items,
     Animals,
+    Breeds,
     Settings,
 }
 #[derive(Clone, Copy)]
@@ -71,7 +73,7 @@ pub(super) struct Scroll {
 }
 impl Scroll {
     pub fn horizontal(self) -> bool {
-        self.id == List::Animals
+        matches!(self.id, List::Animals | List::Breeds)
     }
     pub fn axis(self, v: Vec2) -> f32 {
         if self.horizontal() { v.x } else { v.y }
@@ -86,7 +88,7 @@ struct Offset {
     target: f32,
 }
 #[derive(Default)]
-pub(super) struct Offsets([Offset; 8]);
+pub(super) struct Offsets([Offset; 9]);
 impl Offsets {
     pub fn get(&self, id: List) -> f32 {
         self.0[id as usize].pos
@@ -165,6 +167,16 @@ impl Frame {
         }
         self.shape(r, s, color);
     }
+    pub fn compact_dialog(&mut self, w: f32, h: f32) -> Rect {
+        self.begin_modal();
+        let r = layout::center(self.size, w, h);
+        self.panel(r, Shape::Settings);
+        Rect {
+            x: r.x + 8.,
+            w: r.w - 16.,
+            ..r
+        }
+    }
     pub fn dialog(&mut self, w: f32, h: f32) -> Rect {
         self.begin_modal();
         let r = layout::center(self.size, w, h);
@@ -201,11 +213,21 @@ impl Frame {
     pub fn thumbnail(&mut self, r: Rect, key: String, radius: f32) {
         self.paint.push((r, Paint::Image(key, WHITE, 0., radius)));
     }
+    pub fn tile_hit(&mut self, rect: Rect, msg: Msg, shape: Shape) {
+        self.hit(rect, msg);
+        self.hits.last_mut().unwrap().outline = Some(self.paint.len());
+        self.shape(
+            layout::inset(rect, -OUTLINE_MARGIN),
+            shape,
+            Color { a: 0., ..WHITE },
+        );
+    }
     pub fn hit(&mut self, r: Rect, msg: Msg) {
         self.hits.push(Hit {
             rect: r,
             msg,
             slider: None,
+            outline: None,
             sector: None,
         });
     }
@@ -214,16 +236,12 @@ impl Frame {
             rect,
             msg: Msg::Gear(index),
             slider: None,
+            outline: None,
             sector: Some((center, index % 8)),
         });
     }
     pub fn button(&mut self, r: Rect, text: impl Into<String>, msg: Msg, tone: Tone) {
-        self.button_label(r, text, msg, tone, SMALL);
-    }
-    pub fn bold_button(&mut self, r: Rect, text: impl Into<String>, msg: Msg, tone: Tone) {
-        self.button_label(r, text, msg, tone, BODY);
-    }
-    fn button_label(&mut self, r: Rect, text: impl Into<String>, msg: Msg, tone: Tone, size: u16) {
+        let size = BODY;
         let (fill, ink) = match tone {
             Tone::Plain => (self.palette.control, self.palette.text),
             Tone::Disabled => (self.palette.control, self.palette.muted),
@@ -236,6 +254,20 @@ impl Frame {
         if tone != Tone::Disabled {
             self.hit(r, msg);
         }
+    }
+    pub fn search(&mut self, r: Rect, query: &str, hint: &str, prompt: Prompt) {
+        self.shape(r, Shape::Button, self.palette.control);
+        self.image(
+            Rect::new(r.x + 15., r.center().y - 10., 20., 20.),
+            "assets/ui/studio/Search.png",
+        );
+        self.left(
+            Rect::new(r.x + 46., r.y, r.w - 62., r.h),
+            if query.is_empty() { hint } else { query },
+            BODY,
+            WHITE,
+        );
+        self.hit(r, Msg::Prompt(prompt));
     }
     pub fn slider(&mut self, r: Rect, name: &str, field: Field, value: f32, min: f32, max: f32) {
         let t = ((value - min) / (max - min)).clamp(0., 1.);
@@ -264,6 +296,7 @@ impl Frame {
             rect: r,
             msg: Msg::Adjust(field),
             slider: Some(t),
+            outline: None,
             sector: None,
         });
     }

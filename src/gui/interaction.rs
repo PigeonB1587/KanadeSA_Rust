@@ -18,6 +18,9 @@ pub(super) struct Router {
     page_focus: Option<List>,
 }
 pub(super) type Event = (Msg, f32);
+fn navigable(msg: Msg) -> bool {
+    !matches!(msg, Msg::Item(_) | Msg::Species(_))
+}
 impl Router {
     pub fn focus(&self) -> Option<Msg> {
         self.focus
@@ -34,7 +37,7 @@ impl Router {
             self.gesture = Gesture::Idle;
             self.focus = if f.modal {
                 self.restore = self.focus;
-                f.hits.first().map(|h| h.msg)
+                f.hits.iter().find(|h| navigable(h.msg)).map(|h| h.msg)
             } else {
                 self.restore.take()
             };
@@ -46,7 +49,7 @@ impl Router {
             self.focus = f
                 .hits
                 .iter()
-                .find(|h| s.area.contains(h.rect.center()))
+                .find(|h| navigable(h.msg) && s.area.contains(h.rect.center()))
                 .map(|h| h.msg);
         }
         if !f.hits.iter().any(|h| Some(h.msg) == self.focus) {
@@ -65,7 +68,16 @@ impl Router {
             (Some(i), true) => (i + n - 1) % n,
             (Some(i), false) => (i + 1) % n,
         };
-        self.focus = Some(f.hits[next].msg);
+        self.focus = (0..n)
+            .map(|offset| {
+                f.hits[if back {
+                    (next + n - offset) % n
+                } else {
+                    (next + offset) % n
+                }]
+                .msg
+            })
+            .find(|&m| navigable(m));
     }
     pub fn route(&mut self, f: &Frame, offsets: &mut Offsets) -> Option<Event> {
         self.sync(f);
@@ -190,6 +202,24 @@ use super::design::GAP;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dynamic_cards_remain_clickable_but_skip_focus_in_both_directions() {
+        let mut f = Frame::new(vec2(1280., 720.));
+        for msg in [Msg::Back, Msg::Species(0), Msg::Item(13), Msg::Clear] {
+            f.hit(Rect::new(0., 0., 50., 50.), msg);
+        }
+        let mut router = Router::default();
+        router.advance(&f, false);
+        router.advance(&f, false);
+        assert_eq!(router.focus(), Some(Msg::Clear));
+        router.advance(&f, true);
+        assert_eq!(router.focus(), Some(Msg::Back));
+        f.hits.retain(|h| matches!(h.msg, Msg::Item(_)));
+        router.sync(&f);
+        router.advance(&f, false);
+        assert_eq!(router.focus(), None);
+        assert!(f.hits[0].contains(vec2(12., 12.)));
+    }
     #[test]
     fn radial_hit_covers_outer_edge_but_excludes_hole_and_empty_slots() {
         let mut frame = Frame::new(vec2(1280., 720.));

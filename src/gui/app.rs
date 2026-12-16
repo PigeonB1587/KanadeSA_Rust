@@ -48,6 +48,7 @@ pub(super) struct App {
     pub invalidate: bool,
     autosave: autosave::Autosave,
     router: Router,
+    curtain: Option<f32>,
     motion: feedback::Motion,
     close_requested: bool,
 }
@@ -73,6 +74,7 @@ impl App {
             prepare: false,
             invalidate: false,
             router: Router::default(),
+            curtain: None,
             motion: feedback::Motion::default(),
             close_requested: false,
         }
@@ -150,6 +152,24 @@ impl App {
         }
         Ok(())
     }
+    // Submit a fully black frame before creating Spine objects on the render thread.
+    // Keep pumping the asynchronous texture worker behind the curtain.
+    fn transition(&mut self, b: &mut Booth) -> Result<(), String> {
+        let Some(t) = self.curtain else {
+            return Ok(());
+        };
+        let dt = get_frame_time().min(0.04);
+        if t < 1. {
+            self.curtain = Some((t + dt / 0.22).min(1.));
+        } else if t == 1. {
+            self.curtain = Some(1.01);
+            self.update(b, Msg::Dress, 0.)?;
+        } else if !matches!(&self.screen,Screen::Wardrobe(s) if !s.ready()) {
+            let next = t + dt / 0.32;
+            self.curtain = (next < 2.).then_some(next);
+        }
+        Ok(())
+    }
     fn interrupt(&mut self) {
         self.close_requested |= is_quit_requested();
         if self.close_requested || is_key_pressed(KeyCode::Escape) {
@@ -188,7 +208,19 @@ impl App {
             if !matches!(msg, Msg::Adjust(_)) {
                 audio::click();
             }
-            self.update(b, msg, t)?;
+            if msg == Msg::Dress {
+                self.curtain = Some(0.);
+            } else if let Msg::LabPage(next) = msg {
+                if let Some(list) = f.scroll.iter().find(|s| s.horizontal()) {
+                    self.offsets.shift(
+                        *list,
+                        (list.page() - 32.) * if next { 1. } else { -1. },
+                        false,
+                    );
+                }
+            } else {
+                self.update(b, msg, t)?;
+            }
         } else if !f.modal
             && matches!(self.screen, Screen::Studio)
             && self.studio.mode == Mode::Actors
@@ -209,6 +241,7 @@ impl App {
             Screen::Studio if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::S) => {
                 Some(Msg::Save)
             }
+            Screen::Wardrobe(ref s) if s.in_detail() => None,
             Screen::Wardrobe(_) => [
                 (KeyCode::Left, Msg::Pose(-1)),
                 (KeyCode::Right, Msg::Pose(1)),
@@ -254,6 +287,9 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
         if let Err(e) = app.tick(&mut booth) {
             notifications::error(e);
         }
+        if let Err(e) = app.transition(&mut booth) {
+            notifications::error(e);
+        }
         if app.prepare {
             app.close_requested |= ui.prepare_scene(&mut booth).await;
             app.prepare = false;
@@ -279,7 +315,20 @@ pub(crate) async fn run(mut booth: Booth, fonts: [&Font; 4], mut ui: Loading, pr
                 ui.renderer.draw(&f, fonts, None);
             }
         }
+        if let Some(t) = app.curtain {
+            set_default_camera();
+            let x = t.min((2. - t) / 0.99);
+            let alpha = x * x * (3. - 2. * x);
+            draw_rectangle(
+                0.,
+                0.,
+                screen_width(),
+                screen_height(),
+                Color { a: alpha, ..BLACK },
+            );
+        }
         if !app.exit
+            && app.curtain.is_none()
             && (!was_blocked || app.close_requested)
             && let Err(e) = app.handle(&mut booth, &f)
         {

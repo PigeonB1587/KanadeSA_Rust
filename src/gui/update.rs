@@ -25,6 +25,14 @@ impl App {
             return Ok(());
         }
         match msg {
+            Msg::Back
+                if self.modal == Modal::Closed
+                    && matches!(&self.screen, Screen::Wardrobe(s) if s.in_detail()) =>
+            {
+                if let Screen::Wardrobe(s) = &mut self.screen {
+                    s.leave_detail()?;
+                }
+            }
             Msg::Back => self.back(),
             Msg::Dialog(m) => {
                 if matches!(m, Modal::Settings(_)) && self.modal != m {
@@ -66,6 +74,7 @@ impl App {
             Msg::Room(_)
             | Msg::Group(_)
             | Msg::Category(_)
+            | Msg::Species(_)
             | Msg::Item(_)
             | Msg::Pose(_)
             | Msg::Clear

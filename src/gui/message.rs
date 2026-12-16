@@ -119,6 +119,8 @@ pub(super) enum Msg {
     Category(usize),
     Group(usize),
     Room(bool),
+    Species(usize),
+    LabPage(bool),
     Item(usize),
     Clear,
     Pose(isize),

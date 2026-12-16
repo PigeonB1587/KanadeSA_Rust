@@ -21,7 +21,7 @@ pub(super) const DIM: Color = color_u8!(14, 18, 17, 150);
 pub(super) const GLASS: Color = color_u8!(37, 38, 42, 202);
 pub(super) const CONTROL: Color = color_u8!(19, 21, 24, 207);
 pub(super) const CLOSED: f32 = 0.26;
-pub(super) const STROKE: f32 = 2.;
+pub(super) const OUTLINE_MARGIN: f32 = 4.;
 
 #[derive(Clone, Copy)]
 pub(super) struct Palette {
@@ -47,6 +47,9 @@ pub(super) enum Shape {
     Booth,
     Button,
     Outline,
+    ItemOutline,
+    BreedOutline,
+    SpeciesOutline,
     Card,
     Settings,
 }
@@ -57,6 +60,9 @@ impl Shape {
             Self::Panel | Self::Settings => ("lobby/RoundedBackground", 160., 160. / 4. * UNIT),
             Self::Booth => ("studio/BoothMainBG", 16., 16. * UNIT),
             Self::Button => ("lobby/RoundedBackground", 160., 48.),
+            Self::ItemOutline => ("studio/BigButtonOutline", 64., 19.),
+            Self::BreedOutline => ("studio/BreedsBGOutline", 48., 23.),
+            Self::SpeciesOutline => ("studio/RoundedSquareOutline", 80., 25.),
             Self::Outline => ("studio/RoundedBorderSmaller", 62., 26.),
             Self::Card => ("lobby/RoundedBackground", 160., 17.),
         }
